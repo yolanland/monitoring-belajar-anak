@@ -1,0 +1,125 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Monitoring Anak</title>
+  <link rel="icon" type="image/x-icon" href="assets/img/boneka.jpg">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.14.0/css/all.min.css">
+  <link rel="stylesheet" href="css/style.css">
+  <style>
+    /* Tambahan styling khusus dropdown role */
+    .select-wrapper {
+      position: relative;
+      width: 100%;
+      margin: 8px 0;
+    }
+
+    .select-wrapper select {
+      width: 100%;
+      padding: 12px 15px;
+      border: none;
+      border-radius: 20px;
+      background: #eee;
+      font-size: 14px;
+      color: #333;
+      appearance: none;
+      -webkit-appearance: none;
+      -moz-appearance: none;
+      transition: all 0.3s ease;
+      cursor: pointer;
+    }
+
+    .select-wrapper select:hover {
+      background: #f0f0f0;
+      box-shadow: 0 0 5px rgba(50, 61, 99, 0.2);
+    }
+
+    .select-wrapper select:focus {
+      outline: none;
+      border: 2px solid #5792df;
+      background: #fff;
+    }
+
+    .select-wrapper::after {
+      content: "\f107"; /* Font Awesome chevron-down */
+      font-family: "Font Awesome 5 Free";
+      font-weight: 900;
+      position: absolute;
+      top: 50%;
+      right: 15px;
+      transform: translateY(-50%);
+      color: #5792df;
+      pointer-events: none;
+      font-size: 16px;
+    }
+  </style>
+</head>
+<body>
+
+<h2>Sebelum Masuk Halaman, Ayo login terlebih dahulu!</h2>
+
+<div class="container" id="container">
+  <!-- BAGIAN LOGIN ORANG TUA -->
+  <div class="form-container sign-in-container">
+    <form action="login.php" method="POST">
+      <h1>Login Orang Tua</h1>
+      <div class="social-container">
+        <span>Masuk sebagai Orang Tua/Wali Anak</span>
+        <input type="text" name="nama" placeholder="Nama" required />
+        <input type="password" name="password" placeholder="Password" required />
+        <input type="hidden" name="role" value="orangtua">
+      </div>
+      <a href="#">Lupa password?</a>
+      <button type="submit">Masuk</button>
+    </form>
+  </div>
+
+  <!-- BAGIAN LOGIN ADMIN / GURU -->
+  <div class="form-container sign-up-container">
+    <form action="login.php" method="POST">
+      <h1>Login Admin / Guru</h1>
+      <div class="social-container">
+        <span>Pilih peran kamu</span>
+        <input type="text" name="nama" placeholder="Nama" required />
+        <input type="password" name="password" placeholder="Password" required />
+
+        <!-- Dropdown dengan style modern -->
+        <div class="select-wrapper">
+          <select name="role" required>
+            <option value="" disabled selected>Pilih Role</option>
+            <option value="admin">Admin</option>
+            <option value="guru">Guru</option>
+          </select>
+        </div>
+      </div>
+      <button type="submit">Masuk</button>
+    </form>
+  </div>
+
+  <!-- ANIMASI OVERLAY -->
+  <div class="overlay-container">
+    <div class="overlay">
+      <div class="overlay-panel overlay-left">
+        <h1>Login Admin / Guru</h1>
+        <p>Silakan login untuk masuk ke sistem sebagai Admin atau Guru</p>
+        <button class="ghost" id="signIn">Login Admin/Guru</button>
+      </div>
+      <div class="overlay-panel overlay-right">
+        <h1>Login Orang Tua</h1>
+        <p>Masuk untuk memantau perkembangan anak</p>
+        <button class="ghost" id="signUp">Login Orang Tua</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<footer>
+  <p>
+    Ayo semangat, demi masa depan yang cerah!
+  </p>
+</footer>
+
+<script src="js/script.js"></script>
+
+</body>
+</html>
