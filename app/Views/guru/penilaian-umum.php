@@ -1,0 +1,1729 @@
+﻿<?php
+// ==========================
+// MODE 1: LIST ANAK (JIKA TIDAK ADA ID_ANAK)
+// ==========================
+if (($mode ?? 1) === 1) {
+    ?>
+    <!DOCTYPE html>
+    <html lang="en">
+    <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Penilaian Umum - Dashboard Guru</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+    
+    <style>
+        :root {
+        --primary: #065f46;           /* Hijau Tua / Dark Green */
+        --primary-dark: #064e3b;      /* Deep Dark Green */
+        --primary-light: #10b981;     /* Hijau Muda / Light Green */
+        --secondary: #f97316;         /* Orange */
+        --accent: #f97316;            /* Orange Accent */
+        --button-color: #f97316;      /* Orange Button */
+        --button-hover: #ea580c;      /* Dark Orange Hover */
+        --light: #ecfdf5;             /* Soft Light Green tint */
+        --dark: #1e293b;
+        --gray: #64748b;
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+        --radius: 12px;
+        --transition: all 0.3s ease;
+    }
+    
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+    
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #f8fafc;
+            min-height: 100vh;
+            color: var(--dark);
+            overflow-x: hidden;
+            display: flex;
+        }
+    
+        /* SIDEBAR STYLES - GREEN THEME */
+        .sidebar {
+            width: 260px;
+            background: var(--primary);
+            box-shadow: var(--shadow);
+            border-right: 3px solid var(--primary-dark);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: var(--transition);
+            z-index: 1000;
+        }
+    
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+    
+        .sidebar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+    
+        .sidebar-brand i {
+            font-size: 1.5rem;
+        }
+    
+        .sidebar-nav {
+            flex: 1;
+            padding: 15px 0;
+            overflow-y: auto;
+        }
+    
+        .sidebar-nav ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+    
+        .sidebar-nav .nav-item {
+            margin-bottom: 5px;
+        }
+    
+        .sidebar-nav .nav-link {
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 500;
+            transition: var(--transition);
+            border-radius: 6px;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9rem;
+            text-decoration: none;
+        }
+    
+        .sidebar-nav .nav-link:hover, .sidebar-nav .nav-link.active {
+            color: white;
+            background: var(--primary-dark);
+            transform: translateX(5px);
+        }
+    
+        .sidebar-nav .nav-link.logout {
+            background: #ef4444;
+            border: none;
+            font-size: 0.9rem;
+        }
+    
+        .sidebar-nav .nav-link.logout:hover {
+            background: #dc2626;
+        }
+    
+        .sidebar-user {
+            padding: 15px 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.1);
+        }
+    
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: white;
+        }
+    
+        .profile-picture {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid white;
+        }
+    
+        .user-details {
+            display: flex;
+            flex-direction: column;
+        }
+    
+        .user-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+    
+        .user-role {
+            font-size: 0.75rem;
+            opacity: 0.9;
+        }
+    
+        /* MAIN CONTENT */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+    
+        /* TOP BAR FOR MOBILE */
+        .top-bar {
+            background: var(--primary);
+            box-shadow: var(--shadow);
+            padding: 12px 20px;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 3px solid var(--primary-dark);
+        }
+    
+        .top-bar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+    
+        .top-bar-brand i {
+            font-size: 1.5rem;
+        }
+    
+        .menu-toggle {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.3rem;
+            cursor: pointer;
+        }
+    
+        /* CONTENT STYLES */
+        .content {
+            padding: 25px;
+            max-width: 1400px;
+            margin: 0 auto;
+            width: 100%;
+        }
+    
+        .page-header {
+            background: white;
+            border-radius: var(--radius);
+            padding: 25px;
+            margin-bottom: 30px;
+            box-shadow: var(--shadow);
+            border-left: 5px solid var(--primary);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            flex-wrap: wrap;
+            gap: 15px;
+        }
+    
+        .page-title {
+            color: var(--primary);
+            margin-bottom: 0;
+            font-weight: 700;
+            font-size: 1.8rem;
+        }
+    
+        .page-description {
+            color: var(--gray);
+            margin-bottom: 0;
+            font-size: 1.1rem;
+        }
+    
+        .breadcrumb {
+            background: transparent;
+            padding: 0;
+            margin-bottom: 25px;
+        }
+    
+        .breadcrumb-item a {
+            color: var(--primary);
+            text-decoration: none;
+        }
+    
+        /* TABLE STYLES */
+        .table-container {
+            background: white;
+            border-radius: var(--radius);
+            padding: 25px;
+            box-shadow: var(--shadow);
+            margin-bottom: 30px;
+        }
+    
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 0;
+        }
+    
+        .table th {
+            background: var(--primary);
+            color: white;
+            font-weight: 600;
+            padding: 15px;
+            text-align: left;
+            border: none;
+        }
+    
+        .table td {
+            padding: 15px;
+            border-bottom: 1px solid #e2e8f0;
+            vertical-align: middle;
+        }
+    
+        .table tbody tr {
+            transition: var(--transition);
+        }
+    
+        .table tbody tr:hover {
+            background: #f8fafc;
+            transform: translateY(-1px);
+            box-shadow: var(--shadow);
+        }
+    
+        /* CHILD INFO */
+        .child-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+    
+        .child-avatar {
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            background: var(--primary-light);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            color: var(--primary);
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+    
+        .child-name {
+            font-weight: 600;
+            color: var(--dark);
+            font-size: 0.95rem;
+        }
+    
+        .kelas-badge {
+            background: var(--primary);
+            color: white;
+            border-radius: 20px;
+            padding: 4px 12px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            display: inline-block;
+        }
+    
+        /* ACTION BUTTONS */
+        .btn-action {
+            padding: 8px 16px;
+            border-radius: 6px;
+            font-size: 0.85rem;
+            font-weight: 500;
+            text-decoration: none;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            border: none;
+            cursor: pointer;
+        }
+    
+        .btn-umum {
+            background: var(--primary);
+            color: white;
+        }
+    
+        .btn-umum:hover {
+            background: var(--primary-dark);
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: var(--shadow);
+        }
+    
+        /* EMPTY STATE */
+        .empty-state {
+            text-align: center;
+            padding: 40px 20px;
+            color: var(--gray);
+        }
+    
+        .empty-state i {
+            font-size: 3rem;
+            margin-bottom: 15px;
+            color: var(--primary-light);
+        }
+    
+        .empty-state h4 {
+            color: var(--dark);
+            margin-bottom: 10px;
+        }
+    
+        .empty-state p {
+            font-size: 0.95rem;
+            margin-bottom: 20px;
+        }
+    
+        /* MOBILE NAVIGATION */
+        .mobile-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: white;
+            box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.1);
+            display: flex;
+            justify-content: space-around;
+            padding: 12px 0;
+            z-index: 1000;
+            display: none;
+            border-top: 1px solid #e2e8f0;
+        }
+    
+        .mobile-nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 8px 12px;
+            color: var(--gray);
+            text-decoration: none;
+            font-size: 0.8rem;
+            transition: var(--transition);
+            border-radius: 10px;
+        }
+    
+        .mobile-nav-item.active, .mobile-nav-item:hover {
+            color: var(--primary);
+            background: rgba(16, 185, 129, 0.1);
+        }
+    
+        .mobile-nav-item i {
+            font-size: 1.3rem;
+            margin-bottom: 4px;
+        }
+    
+        /* RESPONSIVE STYLES */
+        @media (max-width: 992px) {
+            .sidebar {
+                position: fixed;
+                left: -260px;
+                top: 0;
+                height: 100vh;
+                z-index: 1001;
+            }
+    
+            .sidebar.active {
+                left: 0;
+            }
+    
+            .top-bar {
+                display: flex;
+            }
+    
+            .content {
+                padding: 20px;
+                padding-bottom: 90px;
+            }
+        }
+    
+        @media (max-width: 768px) {
+            .content {
+                padding: 15px;
+                padding-bottom: 80px;
+            }
+    
+            .page-header {
+                padding: 20px;
+                margin-bottom: 25px;
+                flex-direction: column;
+                gap: 15px;
+                align-items: flex-start;
+            }
+    
+            .page-title {
+                font-size: 1.5rem;
+            }
+    
+            .table-container {
+                padding: 15px;
+            }
+    
+            .table {
+                font-size: 0.9rem;
+            }
+    
+            .table th, .table td {
+                padding: 10px 8px;
+            }
+    
+            .mobile-nav {
+                display: flex;
+            }
+    
+            .btn-action {
+                padding: 6px 10px;
+                font-size: 0.8rem;
+            }
+    
+            .child-info {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 5px;
+            }
+        }
+    
+        @media (max-width: 480px) {
+            .content {
+                padding: 15px;
+                padding-bottom: 70px;
+            }
+    
+            .page-header {
+                padding: 18px;
+            }
+    
+            .table-container {
+                padding: 15px;
+            }
+    
+            .table {
+                font-size: 0.85rem;
+            }
+        }
+    
+        /* ANIMATIONS */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(25px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+    
+        .table-container {
+            animation: fadeIn 0.6s ease forwards;
+        }
+    
+        /* OVERLAY FOR SIDEBAR */
+        .sidebar-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            display: none;
+        }
+    
+        .sidebar-overlay.active {
+            display: block;
+        }
+    </style>
+    </head>
+    <body>
+    
+    <!-- Sidebar Overlay -->
+    <div class="sidebar-overlay" id="sidebarOverlay"></div>
+    
+    <!-- Sidebar -->
+    <div class="sidebar" id="sidebar">
+        <div class="sidebar-header">
+            <div class="sidebar-brand">
+                <i class="fas fa-chalkboard-teacher"></i>
+                <span>Dashboard Guru</span>
+            </div>
+        </div>
+        
+        <nav class="sidebar-nav">
+            <ul>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= base_url('guru/dashboard') ?>">
+                        <i class="fas fa-home"></i>
+                        <span>Dashboard</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= base_url('guru/kelas-guru') ?>">
+                        <i class="fas fa-school"></i>
+                        <span>Kelas Saya</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= base_url('guru/tugas-anak') ?>">
+                        <i class="fas fa-tasks"></i>
+                        <span>Tugas Anak</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link active" href="<?= base_url('guru/penilaian') ?>">
+                        <i class="fas fa-clipboard-check"></i>
+                        <span>Penilaian</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= base_url('guru/laporan-guru') ?>">
+                        <i class="fas fa-file-alt"></i>
+                        <span>Laporan</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link" href="<?= base_url('guru/pengaturan') ?>">
+                        <i class="fas fa-cog"></i>
+                        <span>Pengaturan</span>
+                    </a>
+                </li>
+                <li class="nav-item">
+                    <a class="nav-link logout" href="<?= base_url('logout') ?>">
+                        <i class="fas fa-sign-out-alt"></i>
+                        <span>Logout</span>
+                    </a>
+                </li>
+            </ul>
+        </nav>
+        
+        <div class="sidebar-user">
+            <div class="user-info">
+                <img src="<?= base_url('assets/img/' . $profile_picture) ?>" alt="Profile" class="profile-picture" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMjAiIGZpbGw9IiMxMGI5ODEiLz4KPHBhdGggZD0iTTIwIDIyQzIzLjMxMzcgMjIgMjYgMTkuMzEzNyAyNiAxNkMyNiAxMi42ODYzIDIzLjMxMzcgMTAgMjAgMTBDMTYuNjg2MyAxMCAxNCAxMy42ODYzIDE0IDE2QzE0IDE5LjMxMzcgMTYuNjg2MyAyMiAyMCAyMloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0yOCAzMEMyOCAyNy43OTAyIDI2LjIwOTggMjYgMjQgMjZIMTZDMTMuNzkwMiAyNiAxMiAyNy43OTAyIDEyIDMwVjMxQzEyIDMxLjU1MjMgMTIuNDQ3NyAzMiAxMyAzMkgyN0MyNy41NTIzIDMyIDI4IDM1LjU1MjMgMjggMzFWMzBaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K'">
+                <div class="user-details">
+                    <div class="user-name"><?= htmlspecialchars($nama_guru) ?></div>
+                    <div class="user-role"><?= htmlspecialchars($user_role) ?></div>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Main Content -->
+    <div class="main-content">
+        <!-- Top Bar for Mobile -->
+        <div class="top-bar">
+            <div class="top-bar-brand">
+                <i class="fas fa-clipboard-list"></i>
+                <span>Penilaian Umum</span>
+            </div>
+            <button class="menu-toggle" id="menuToggle">
+                <i class="fas fa-bars"></i>
+            </button>
+        </div>
+    
+        <div class="content">
+            <!-- Page Header -->
+            <div class="page-header">
+                <div>
+                    <h1 class="page-title">Penilaian Umum ðŸ“</h1>
+                    <p class="page-description">Pilih siswa untuk memberikan penilaian umum perkembangan anak</p>
+                </div>
+            </div>
+    
+            <!-- Table Container -->
+            <div class="table-container">
+                <?php if (empty($data_anak)): ?>
+                    <div class="empty-state">
+                        <i class="fas fa-users"></i>
+                        <h4>Belum ada anak</h4>
+                        <p>Anda belum memiliki anak yang dapat dinilai. Silakan hubungi administrator untuk mendapatkan kelas.</p>
+                    </div>
+                <?php else: ?>
+                    <div class="table-responsive">
+                        <table class="table">
+                            <thead>
+                                <tr>
+                                    <th>No</th>
+                                    <th>Anak</th>
+                                    <th>Kelas</th>
+                                    <th>Aksi</th>
+                                </tr>
+                            </thead>
+                            <tbody>
+                                <?php 
+                                $no = 1;
+                                foreach ($data_anak as $a): 
+                                    $initial = strtoupper(substr($a['nama_anak'], 0, 1));
+                                ?>
+                                <tr>
+                                    <td><?= $no++ ?></td>
+                                    <td>
+                                        <div class="child-info">
+                                            <div class="child-avatar"><?= $initial ?></div>
+                                            <div class="child-name"><?= htmlspecialchars($a['nama_anak']) ?></div>
+                                        </div>
+                                    </td>
+                                    <td>
+                                        <?php if ($a['nama_kelas']): ?>
+                                            <span class="kelas-badge">
+                                                <?= htmlspecialchars($a['nama_kelas']) ?>
+                                            </span>
+                                        <?php else: ?>
+                                            <span class="text-muted">-</span>
+                                        <?php endif; ?>
+                                    </td>
+                                    <td>
+                                        <a href="<?= base_url('guru/penilaian-umum?id_anak=' . $a['id_anak'] . '&id_kelas=' . $a['id_kelas']) ?>" 
+                                           class="btn-action btn-umum">
+                                            <i class="fas fa-edit"></i> Input Penilaian
+                                        </a>
+                                    </td>
+                                </tr>
+                                <?php endforeach; ?>
+                            </tbody>
+                        </table>
+                    </div>
+                <?php endif; ?>
+            </div>
+        </div>
+    </div>
+    
+    <!-- Mobile Navigation -->
+    <div class="mobile-nav">
+        <a href="<?= base_url('guru/dashboard') ?>" class="mobile-nav-item">
+            <i class="fas fa-home"></i>
+            <span>Home</span>
+        </a>
+        <a href="<?= base_url('guru/kelas-guru') ?>" class="mobile-nav-item">
+            <i class="fas fa-school"></i>
+            <span>Kelas</span>
+        </a>
+        <a href="<?= base_url('guru/tugas-anak') ?>" class="mobile-nav-item">
+            <i class="fas fa-tasks"></i>
+            <span>Tugas</span>
+        </a>
+        <a href="<?= base_url('guru/penilaian') ?>" class="mobile-nav-item active">
+            <i class="fas fa-clipboard-check"></i>
+            <span>Nilai</span>
+        </a>
+    </div>
+    
+    <script>
+        // Sidebar toggle functionality
+        const menuToggle = document.getElementById('menuToggle');
+        const sidebar = document.getElementById('sidebar');
+        const sidebarOverlay = document.getElementById('sidebarOverlay');
+        
+        menuToggle.addEventListener('click', () => {
+            sidebar.classList.toggle('active');
+            sidebarOverlay.classList.toggle('active');
+        });
+        
+        sidebarOverlay.addEventListener('click', () => {
+            sidebar.classList.remove('active');
+            sidebarOverlay.classList.remove('active');
+        });
+    
+        // Highlight active nav link
+        const currentPage = window.location.pathname.split('/').pop();
+        const navLinks = document.querySelectorAll('.sidebar-nav .nav-link');
+        
+        navLinks.forEach(link => {
+            if (link.getAttribute('href') === currentPage) {
+                link.classList.add('active');
+            }
+        });
+    
+        // Highlight active mobile nav link
+        const mobileNavLinks = document.querySelectorAll('.mobile-nav-item');
+        mobileNavLinks.forEach(link => {
+            if (link.getAttribute('href') === currentPage) {
+                link.classList.add('active');
+            }
+        });
+    </script>
+    
+    </body>
+    </html>
+    <?php
+    return;
+}
+
+/* ==========================
+   MODE 2: FORM PENILAIAN (JIKA ADA ID_ANAK)
+========================== */
+$opsi = [
+    'BSB' => 'Berkembang Sangat Baik',
+    'BSH' => 'Berkembang Sesuai Harapan',
+    'MM'  => 'Mulai Muncul',
+    'BM'  => 'Belum Muncul'
+];
+
+$warnaNilai = [
+    'BSB' => '#10b981',  // Green
+    'BSH' => '#3b82f6',  // Blue
+    'MM'  => '#fbbf24',  // Yellow
+    'BM'  => '#ef4444'   // Red
+];
+
+$errorMsg = session()->getFlashdata('error') ?? ($_SESSION['error'] ?? ($_GET['error'] ?? null));
+if (isset($_SESSION['error'])) {
+    unset($_SESSION['error']);
+}
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Penilaian Umum - <?= htmlspecialchars($anak['nama_anak']) ?> - Dashboard Guru</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css">
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"></script>
+
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+<style>
+    :root {
+        --primary: #065f46;           /* Hijau Tua / Dark Green */
+        --primary-dark: #064e3b;      /* Deep Dark Green */
+        --primary-light: #10b981;     /* Hijau Muda / Light Green */
+        --secondary: #f97316;         /* Orange */
+        --accent: #f97316;            /* Orange Accent */
+        --button-color: #f97316;      /* Orange Button */
+        --button-hover: #ea580c;      /* Dark Orange Hover */
+        --light: #ecfdf5;             /* Soft Light Green tint */
+        --dark: #1e293b;
+        --gray: #64748b;
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+        --radius: 12px;
+        --transition: all 0.3s ease;
+    }
+
+    * {
+        margin: 0;
+        padding: 0;
+        box-sizing: border-box;
+    }
+
+    body {
+        font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+        background: #f8fafc;
+        min-height: 100vh;
+        color: var(--dark);
+        overflow-x: hidden;
+        display: flex;
+    }
+
+    /* SIDEBAR STYLES - GREEN THEME */
+    .sidebar {
+        width: 260px;
+        background: var(--primary);
+        box-shadow: var(--shadow);
+        border-right: 3px solid var(--primary-dark);
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        transition: var(--transition);
+        z-index: 1000;
+    }
+
+    .sidebar-header {
+        padding: 20px;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+        display: flex;
+        align-items: center;
+        gap: 10px;
+    }
+
+    .sidebar-brand {
+        font-weight: 700;
+        font-size: 1.3rem;
+        color: white;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .sidebar-brand i {
+        font-size: 1.5rem;
+    }
+
+    .sidebar-nav {
+        flex: 1;
+        padding: 15px 0;
+        overflow-y: auto;
+    }
+
+    .sidebar-nav ul {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+    }
+
+    .sidebar-nav .nav-item {
+        margin-bottom: 5px;
+    }
+
+    .sidebar-nav .nav-link {
+        color: rgba(255, 255, 255, 0.9);
+        font-weight: 500;
+        transition: var(--transition);
+        border-radius: 6px;
+        padding: 12px 20px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        font-size: 0.9rem;
+        text-decoration: none;
+    }
+
+    .sidebar-nav .nav-link:hover, .sidebar-nav .nav-link.active {
+        color: white;
+        background: var(--primary-dark);
+        transform: translateX(5px);
+    }
+
+    .sidebar-nav .nav-link.logout {
+        background: #ef4444;
+        border: none;
+        font-size: 0.9rem;
+    }
+
+    .sidebar-nav .nav-link.logout:hover {
+        background: #dc2626;
+    }
+
+    .sidebar-user {
+        padding: 15px 20px;
+        border-top: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.1);
+    }
+
+    .user-info {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        color: white;
+    }
+
+    .profile-picture {
+        width: 40px;
+        height: 40px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 2px solid white;
+    }
+
+    .user-details {
+        display: flex;
+        flex-direction: column;
+    }
+
+    .user-name {
+        font-weight: 600;
+        font-size: 0.9rem;
+    }
+
+    .user-role {
+        font-size: 0.75rem;
+        opacity: 0.9;
+    }
+
+    /* MAIN CONTENT */
+    .main-content {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        overflow-x: hidden;
+    }
+
+    /* TOP BAR FOR MOBILE */
+    .top-bar {
+        background: var(--primary);
+        box-shadow: var(--shadow);
+        padding: 12px 20px;
+        display: none;
+        align-items: center;
+        justify-content: space-between;
+        border-bottom: 3px solid var(--primary-dark);
+    }
+
+    .top-bar-brand {
+        font-weight: 700;
+        font-size: 1.3rem;
+        color: white;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .top-bar-brand i {
+        font-size: 1.5rem;
+    }
+
+    .menu-toggle {
+        background: none;
+        border: none;
+        color: white;
+        font-size: 1.3rem;
+        cursor: pointer;
+    }
+
+    /* CONTENT STYLES */
+    .content {
+        padding: 25px;
+        max-width: 1400px;
+        margin: 0 auto;
+        width: 100%;
+    }
+
+    .page-header {
+        background: white;
+        border-radius: var(--radius);
+        padding: 25px;
+        margin-bottom: 30px;
+        box-shadow: var(--shadow);
+        border-left: 5px solid var(--primary);
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 15px;
+    }
+
+    .page-title {
+        color: var(--primary);
+        margin-bottom: 0;
+        font-weight: 700;
+        font-size: 1.8rem;
+    }
+
+    .page-description {
+        color: var(--gray);
+        margin-bottom: 0;
+        font-size: 1.1rem;
+    }
+
+    .breadcrumb {
+        background: transparent;
+        padding: 0;
+        margin-bottom: 25px;
+    }
+
+    .breadcrumb-item a {
+        color: var(--primary);
+        text-decoration: none;
+    }
+
+    /* STUDENT INFO CARD */
+    .student-card {
+        background: white;
+        border-radius: var(--radius);
+        padding: 25px;
+        box-shadow: var(--shadow);
+        margin-bottom: 30px;
+        display: flex;
+        align-items: center;
+        gap: 20px;
+        flex-wrap: wrap;
+        border-left: 5px solid var(--primary);
+    }
+
+    .student-avatar {
+        width: 80px;
+        height: 80px;
+        border-radius: 50%;
+        background: var(--primary-light);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--primary);
+        font-weight: 700;
+        font-size: 2rem;
+    }
+
+    .student-details h3 {
+        color: var(--dark);
+        margin-bottom: 5px;
+        font-weight: 700;
+    }
+
+    .student-details p {
+        color: var(--gray);
+        margin-bottom: 5px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    /* FORM STYLES */
+    .form-container {
+        background: white;
+        border-radius: var(--radius);
+        padding: 30px;
+        box-shadow: var(--shadow);
+        margin-bottom: 30px;
+    }
+
+    .form-group {
+        margin-bottom: 25px;
+    }
+
+    .form-label {
+        display: block;
+        margin-bottom: 8px;
+        font-weight: 600;
+        color: var(--dark);
+        font-size: 0.95rem;
+    }
+
+    .form-control, .form-select {
+        width: 100%;
+        padding: 12px 16px;
+        border: 2px solid #e2e8f0;
+        border-radius: var(--radius);
+        font-size: 0.95rem;
+        transition: var(--transition);
+        background-color: white;
+    }
+
+    .form-control:focus, .form-select:focus {
+        outline: none;
+        border-color: var(--primary);
+        box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+    }
+
+    textarea.form-control {
+        min-height: 100px;
+        resize: vertical;
+    }
+
+    /* ALERT STYLES */
+    .alert {
+        padding: 15px 20px;
+        border-radius: var(--radius);
+        margin-bottom: 20px;
+        border: 2px solid transparent;
+        font-weight: 500;
+    }
+
+    .alert-warning {
+        background: #fef3c7;
+        border-color: #fbbf24;
+        color: #92400e;
+    }
+
+    .alert-success {
+        background: #d1fae5;
+        border-color: #10b981;
+        color: #065f46;
+    }
+
+    /* BUTTON STYLES */
+    .btn {
+        padding: 12px 24px;
+        border-radius: var(--radius);
+        font-weight: 600;
+        transition: var(--transition);
+        border: none;
+        cursor: pointer;
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+        text-decoration: none;
+    }
+
+    .btn-primary {
+        background: var(--primary);
+        color: white;
+    }
+
+    .btn-primary:hover {
+        background: var(--primary-dark);
+        color: white;
+        transform: translateY(-2px);
+        box-shadow: var(--shadow);
+    }
+
+    .btn-secondary {
+        background: #f1f5f9;
+        color: var(--dark);
+    }
+
+    .btn-secondary:hover {
+        background: #e2e8f0;
+        color: var(--dark);
+        transform: translateY(-2px);
+    }
+
+    .btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+        transform: none !important;
+        box-shadow: none !important;
+    }
+
+    /* TABLE STYLES */
+    .table-container {
+        background: white;
+        border-radius: var(--radius);
+        padding: 25px;
+        box-shadow: var(--shadow);
+        margin-bottom: 30px;
+    }
+
+    .table {
+        width: 100%;
+        border-collapse: collapse;
+        margin-bottom: 0;
+    }
+
+    .table th {
+        background: var(--primary);
+        color: white;
+        font-weight: 600;
+        padding: 15px;
+        text-align: left;
+        border: none;
+    }
+
+    .table td {
+        padding: 15px;
+        border-bottom: 1px solid #e2e8f0;
+        vertical-align: middle;
+    }
+
+    .table tbody tr {
+        transition: var(--transition);
+    }
+
+    .table tbody tr:hover {
+        background: #f8fafc;
+    }
+
+    /* BADGE STYLES */
+    .badge {
+        padding: 4px 10px;
+        border-radius: 20px;
+        font-size: 0.75rem;
+        font-weight: 600;
+        display: inline-block;
+    }
+
+    /* ACTION BUTTONS */
+    .btn-action {
+        padding: 8px 16px;
+        border-radius: 6px;
+        font-size: 0.85rem;
+        font-weight: 500;
+        text-decoration: none;
+        transition: var(--transition);
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        border: none;
+        cursor: pointer;
+    }
+
+    .btn-export {
+        background: var(--primary);
+        color: white;
+    }
+
+    .btn-export:hover {
+        background: var(--primary-dark);
+        color: white;
+        transform: translateY(-2px);
+        box-shadow: var(--shadow);
+    }
+
+    /* EMPTY STATE */
+    .empty-state {
+        text-align: center;
+        padding: 40px 20px;
+        color: var(--gray);
+    }
+
+    .empty-state i {
+        font-size: 3rem;
+        margin-bottom: 15px;
+        color: var(--primary-light);
+    }
+
+    .empty-state h4 {
+        color: var(--dark);
+        margin-bottom: 10px;
+    }
+
+    .empty-state p {
+        font-size: 0.95rem;
+        margin-bottom: 20px;
+    }
+
+    /* MOBILE NAVIGATION */
+    .mobile-nav {
+        position: fixed;
+        bottom: 0;
+        left: 0;
+        right: 0;
+        background: white;
+        box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.1);
+        display: flex;
+        justify-content: space-around;
+        padding: 12px 0;
+        z-index: 1000;
+        display: none;
+        border-top: 1px solid #e2e8f0;
+    }
+
+    .mobile-nav-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 8px 12px;
+        color: var(--gray);
+        text-decoration: none;
+        font-size: 0.8rem;
+        transition: var(--transition);
+        border-radius: 10px;
+    }
+
+    .mobile-nav-item.active, .mobile-nav-item:hover {
+        color: var(--primary);
+        background: rgba(16, 185, 129, 0.1);
+    }
+
+    .mobile-nav-item i {
+        font-size: 1.3rem;
+        margin-bottom: 4px;
+    }
+
+    /* RESPONSIVE STYLES */
+    @media (max-width: 992px) {
+        .sidebar {
+            position: fixed;
+            left: -260px;
+            top: 0;
+            height: 100vh;
+            z-index: 1001;
+        }
+
+        .sidebar.active {
+            left: 0;
+        }
+
+        .top-bar {
+            display: flex;
+        }
+
+        .content {
+            padding: 20px;
+            padding-bottom: 90px;
+        }
+    }
+
+    @media (max-width: 768px) {
+        .content {
+            padding: 15px;
+            padding-bottom: 80px;
+        }
+
+        .page-header {
+            padding: 20px;
+            margin-bottom: 25px;
+            flex-direction: column;
+            gap: 15px;
+            align-items: flex-start;
+        }
+
+        .page-title {
+            font-size: 1.5rem;
+        }
+
+        .student-card {
+            padding: 20px;
+            flex-direction: column;
+            text-align: center;
+        }
+
+        .form-container {
+            padding: 20px;
+        }
+
+        .table-container {
+            padding: 15px;
+        }
+
+        .table {
+            font-size: 0.9rem;
+        }
+
+        .table th, .table td {
+            padding: 10px 8px;
+        }
+
+        .mobile-nav {
+            display: flex;
+        }
+
+        .btn-action {
+            padding: 6px 10px;
+            font-size: 0.8rem;
+        }
+    }
+
+    @media (max-width: 480px) {
+        .content {
+            padding: 15px;
+            padding-bottom: 70px;
+        }
+
+        .page-header {
+            padding: 18px;
+        }
+
+        .form-container {
+            padding: 15px;
+        }
+
+        .table-container {
+            padding: 15px;
+        }
+
+        .table {
+            font-size: 0.85rem;
+        }
+    }
+
+    /* ANIMATIONS */
+    @keyframes fadeIn {
+        from { opacity: 0; transform: translateY(25px); }
+        to { opacity: 1; transform: translateY(0); }
+    }
+
+    .form-container, .table-container {
+        animation: fadeIn 0.6s ease forwards;
+    }
+
+    /* OVERLAY FOR SIDEBAR */
+    .sidebar-overlay {
+        position: fixed;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        background: rgba(0, 0, 0, 0.5);
+        z-index: 1000;
+        display: none;
+    }
+
+    .sidebar-overlay.active {
+        display: block;
+    }
+</style>
+</head>
+<body>
+
+<!-- Sidebar Overlay -->
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+        <div class="sidebar-brand">
+            <i class="fas fa-chalkboard-teacher"></i>
+            <span>Dashboard Guru</span>
+        </div>
+    </div>
+    
+    <nav class="sidebar-nav">
+        <ul>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/dashboard') ?>">
+                    <i class="fas fa-home"></i>
+                    <span>Dashboard</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/kelas-guru') ?>">
+                    <i class="fas fa-school"></i>
+                    <span>Kelas Saya</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/tugas-anak') ?>">
+                    <i class="fas fa-tasks"></i>
+                    <span>Tugas Anak</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link active" href="<?= base_url('guru/penilaian') ?>">
+                    <i class="fas fa-clipboard-check"></i>
+                    <span>Penilaian</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/laporan-guru') ?>">
+                    <i class="fas fa-file-alt"></i>
+                    <span>Laporan</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/pengaturan') ?>">
+                    <i class="fas fa-cog"></i>
+                    <span>Pengaturan</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link logout" href="<?= base_url('logout') ?>">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Logout</span>
+                </a>
+            </li>
+        </ul>
+    </nav>
+    
+    <div class="sidebar-user">
+        <div class="user-info">
+            <img src="<?= base_url('assets/img/' . $profile_picture) ?>" alt="Profile" class="profile-picture" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMjAiIGZpbGw9IiMxMGI5ODEiLz4KPHBhdGggZD0iTTIwIDIyQzIzLjMxMzcgMjIgMjYgMTkuMzEzNyAyNiAxNkMyNiAxMi42ODYzIDIzLjMxMzcgMTAgMjAgMTBDMTYuNjg2MyAxMCAxNCAxMy42ODYzIDE0IDE2QzE0IDE5LjMxMzcgMTYuNjg2MyAyMiAyMCAyMloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0yOCAzMEMyOCAyNy43OTAyIDI2LjIwOTggMjYgMjQgMjZIMTZDMTMuNzkwMiAyNiAxMiAyNy43OTAyIDEyIDMwVjMxQzEyIDMxLjU1MjMgMTIuNDQ3NyAzMiAxMyAzMkgyN0MyNy41NTIzIDMyIDI4IDM1LjU1MjMgMjggMzFWMzBaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K'">
+            <div class="user-details">
+                <div class="user-name"><?= htmlspecialchars($nama_guru) ?></div>
+                <div class="user-role"><?= htmlspecialchars($user_role) ?></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div class="main-content">
+    <!-- Top Bar for Mobile -->
+    <div class="top-bar">
+        <div class="top-bar-brand">
+            <i class="fas fa-clipboard-list"></i>
+            <span>Penilaian Umum</span>
+        </div>
+        <button class="menu-toggle" id="menuToggle">
+            <i class="fas fa-bars"></i>
+        </button>
+    </div>
+
+    <div class="content">
+
+        <!-- Page Header -->
+        <div class="page-header">
+            <div>
+                <h1 class="page-title">Penilaian Umum ðŸ“</h1>
+                <p class="page-description">Input dan lihat riwayat pembelajaran umum</p>
+            </div>
+            <div style="display: flex; gap: 10px;">
+                <a href="<?= base_url('guru/penilaian') ?>" class="btn btn-secondary">
+                    <i class="fas fa-arrow-left"></i> Kembali
+                </a>
+                <a href="<?= base_url('guru/penilaian-umum/export-excel?id_anak=' . $id_anak) ?>" class="btn btn-export" target="_blank">
+                    <i class="fas fa-file-excel"></i> Export Excel
+                </a>
+                <a href="<?= base_url('guru/penilaian-umum/export-pdf?id_anak=' . $id_anak) ?>" class="btn btn-export" target="_blank">
+                    <i class="fas fa-file-pdf"></i> Export PDF
+                </a>
+            </div>
+        </div>
+
+        <!-- Student Info Card -->
+        <div class="student-card">
+            <div class="student-avatar">
+                <?= strtoupper(substr($anak['nama_anak'], 0, 1)) ?>
+            </div>
+            <div class="student-details">
+                <h3><?= htmlspecialchars($anak['nama_anak']) ?></h3>
+                <p><i class="fas fa-school"></i> Kelas: <?= htmlspecialchars($anak['nama_kelas']) ?></p>
+                <p><i class="fas fa-calendar-alt"></i> Tanggal: <?= date('d F Y') ?></p>
+            </div>
+        </div>
+
+        <!-- Form Container -->
+        <div class="form-container">
+            <?php if ($errorMsg): ?>
+                <div class="alert alert-warning">
+                    <i class="fas fa-exclamation-triangle"></i> <?= htmlspecialchars($errorMsg) ?>
+                </div>
+            <?php endif; ?>
+
+            <?php if ($sudahAdaHariIni): ?>
+                <div class="alert alert-warning">
+                    <i class="fas fa-info-circle"></i> <strong>Perhatian!</strong> Penilaian untuk hari ini sudah diinput. Anda masih bisa menginput penilaian untuk tanggal lain.
+                </div>
+            <?php endif; ?>
+
+            <form method="POST" action="<?= base_url('guru/penilaian-umum') ?>">
+                <?= csrf_field() ?>
+                <input type="hidden" name="id_anak" value="<?= $id_anak ?>">
+                <input type="hidden" name="id_kelas" value="<?= $id_kelas ?>">
+
+                <div class="form-group">
+                    <label class="form-label">Tanggal Penilaian <span style="color: red;">*</span></label>
+                    <input type="date" name="tanggal_nilai" value="<?= $today ?>" class="form-control" required>
+                </div>
+
+                <?php 
+                $aspekPenilaian = [
+                    'motorik' => 'Motorik',
+                    'kognitif' => 'Kognitif',
+                    'sosial' => 'Sosial',
+                    'agama_moral' => 'Keagamaan & Moral',
+                    'kepribadian_emosi' => 'Kepribadian & Emosi',
+                    'bahasa' => 'Bahasa'
+                ];
+                ?>
+
+                <?php foreach ($aspekPenilaian as $key => $label): ?>
+                <div class="form-group">
+                    <label class="form-label"><?= $label ?> <span style="color: red;">*</span></label>
+                    <select name="<?= $key ?>" class="form-select" required>
+                        <option value="">- Pilih Nilai -</option>
+                        <?php foreach ($opsi as $k => $v): ?>
+                        <option value="<?= $k ?>" data-color="<?= $warnaNilai[$k] ?>"><?= $v ?> (<?= $k ?>)</option>
+                        <?php endforeach; ?>
+                    </select>
+                </div>
+                <?php endforeach; ?>
+
+                <div class="form-group">
+                    <label class="form-label">Deskripsi Perkembangan</label>
+                    <textarea name="deskripsi" class="form-control" placeholder="Deskripsikan perkembangan anak secara umum..."></textarea>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Catatan Guru</label>
+                    <textarea name="catatan" class="form-control" placeholder="Masukkan catatan khusus untuk orang tua..."></textarea>
+                </div>
+
+                <div style="display: flex; gap: 10px; margin-top: 30px;">
+                    <?php if ($sudahAdaHariIni): ?>
+                        <button type="submit" class="btn btn-primary" disabled>
+                            <i class="fas fa-save"></i> Simpan Penilaian (Sudah diinput)
+                        </button>
+                    <?php else: ?>
+                        <button type="submit" class="btn btn-primary">
+                            <i class="fas fa-save"></i> Simpan Penilaian
+                        </button>
+                    <?php endif; ?>
+                </div>
+            </form>
+        </div>
+
+        <!-- History Table -->
+        <div class="table-container">
+            <h3 style="color: var(--primary); margin-bottom: 20px; display: flex; align-items: center; gap: 10px;">
+                <i class="fas fa-history"></i> Riwayat Penilaian
+            </h3>
+            
+            <?php if (empty($data_riwayat)): ?>
+                <div class="empty-state">
+                    <i class="fas fa-clipboard"></i>
+                    <h4>Belum ada riwayat penilaian</h4>
+                    <p>Belum ada data penilaian umum untuk anak ini.</p>
+                </div>
+            <?php else: ?>
+                <div class="table-responsive">
+                    <table class="table">
+                        <thead>
+                            <tr>
+                                <th>Tanggal</th>
+                                <th>Motorik</th>
+                                <th>Kognitif</th>
+                                <th>Sosial</th>
+                                <th>Agama & Moral</th>
+                                <th>Emosi</th>
+                                <th>Bahasa</th>
+                                <th>Deskripsi</th>
+                                <th>Catatan</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <?php foreach ($data_riwayat as $r): ?>
+                            <tr>
+                                <td><?= date('d/m/Y', strtotime($r['tanggal_nilai'])) ?></td>
+                                <td><?= $r['motorik'] ?></td>
+                                <td><?= $r['kognitif'] ?></td>
+                                <td><?= $r['sosial'] ?></td>
+                                <td><?= $r['agama_moral'] ?></td>
+                                <td><?= $r['kepribadian_emosi'] ?></td>
+                                <td><?= $r['bahasa'] ?></td>
+                                <td><?= $r['deskripsi'] ? nl2br(htmlspecialchars($r['deskripsi'])) : '-' ?></td>
+                                <td><?= $r['catatan_guru'] ? nl2br(htmlspecialchars($r['catatan_guru'])) : '-' ?></td>
+                            </tr>
+                            <?php endforeach; ?>
+                        </tbody>
+                    </table>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+</div>
+
+<!-- Mobile Navigation -->
+<div class="mobile-nav">
+    <a href="<?= base_url('guru/tugas-anak') ?>" class="mobile-nav-item">
+        <i class="fas fa-tasks"></i>
+        <span>Tugas</span>
+    </a>
+    <a href="<?= base_url('guru/penilaian') ?>" class="mobile-nav-item active">
+        <i class="fas fa-clipboard-check"></i>
+        <span>Nilai</span>
+    </a>
+    <a href="<?= base_url('guru/laporan-guru') ?>" class="mobile-nav-item">
+        <i class="fas fa-file-alt"></i>
+        <span>Laporan</span>
+    </a>
+    <a href="<?= base_url('guru/pengaturan') ?>" class="mobile-nav-item">
+        <i class="fas fa-cog"></i>
+        <span>Pengaturan</span>
+    </a>
+</div>
+
+<script>
+    // Sidebar toggle functionality
+    const menuToggle = document.getElementById('menuToggle');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarOverlay = document.getElementById('sidebarOverlay');
+    
+    menuToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('active');
+        sidebarOverlay.classList.toggle('active');
+    });
+    
+    sidebarOverlay.addEventListener('click', () => {
+        sidebar.classList.remove('active');
+        sidebarOverlay.classList.remove('active');
+    });
+
+    // Highlight active nav link
+    const currentPage = window.location.pathname.split('/').pop();
+    const navLinks = document.querySelectorAll('.sidebar-nav .nav-link');
+    
+    navLinks.forEach(link => {
+        if (link.getAttribute('href') === currentPage) {
+            link.classList.add('active');
+        }
+    });
+
+    // Highlight active mobile nav link
+    const mobileNavLinks = document.querySelectorAll('.mobile-nav-item');
+    mobileNavLinks.forEach(link => {
+        if (link.getAttribute('href') === currentPage) {
+            link.classList.add('active');
+        }
+    });
+
+    // Style select options with colors
+    document.querySelectorAll('.form-select').forEach(select => {
+        select.addEventListener('change', function() {
+            const selectedOption = this.options[this.selectedIndex];
+            const color = selectedOption.getAttribute('data-color');
+            if (color) {
+                this.style.borderLeft = `5px solid ${color}`;
+            } else {
+                this.style.borderLeft = '2px solid #e2e8f0';
+            }
+        });
+    });
+</script>
+
+</body>
+</html>

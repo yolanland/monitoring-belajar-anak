@@ -1,0 +1,848 @@
+﻿<?php
+$errorMsg = session()->getFlashdata('error') ?? ($_GET['error'] ?? null);
+$successMsg = session()->getFlashdata('success') ?? ($_GET['success'] ?? null);
+?>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Tambah Tugas - Dashboard Guru</title>
+    
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/css/bootstrap.min.css">
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.0/dist/js/bootstrap.bundle.min.js"></script>
+    
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+
+    <style>
+        :root {
+        --primary: #065f46;           /* Hijau Tua / Dark Green */
+        --primary-dark: #064e3b;      /* Deep Dark Green */
+        --primary-light: #10b981;     /* Hijau Muda / Light Green */
+        --secondary: #f97316;         /* Orange */
+        --accent: #f97316;            /* Orange Accent */
+        --button-color: #f97316;      /* Orange Button */
+        --button-hover: #ea580c;      /* Dark Orange Hover */
+        --light: #ecfdf5;             /* Soft Light Green tint */
+        --dark: #1e293b;
+        --gray: #64748b;
+        --shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        --shadow-lg: 0 10px 15px rgba(0, 0, 0, 0.1);
+        --radius: 12px;
+        --transition: all 0.3s ease;
+    }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background: #ecfdf5;
+            min-height: 100vh;
+            color: var(--dark);
+            overflow-x: hidden;
+            display: flex;
+        }
+
+        /* SIDEBAR STYLES - GREEN THEME */
+        .sidebar {
+            width: 260px;
+            background: var(--primary);
+            box-shadow: var(--shadow);
+            border-right: 3px solid var(--primary-dark);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: var(--transition);
+            z-index: 1000;
+        }
+
+        .sidebar-header {
+            padding: 20px;
+            border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .sidebar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .sidebar-brand i {
+            font-size: 1.5rem;
+        }
+
+        .sidebar-nav {
+            flex: 1;
+            padding: 15px 0;
+            overflow-y: auto;
+        }
+
+        .sidebar-nav ul {
+            list-style: none;
+            padding: 0;
+            margin: 0;
+        }
+
+        .sidebar-nav .nav-item {
+            margin-bottom: 5px;
+        }
+
+        .sidebar-nav .nav-link {
+            color: rgba(255, 255, 255, 0.9);
+            font-weight: 500;
+            transition: var(--transition);
+            border-radius: 6px;
+            padding: 12px 20px;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 0.9rem;
+            text-decoration: none;
+        }
+
+        .sidebar-nav .nav-link:hover, .sidebar-nav .nav-link.active {
+            color: white;
+            background: var(--primary-dark);
+            transform: translateX(5px);
+        }
+
+        .sidebar-nav .nav-link.logout {
+            background: #ef4444;
+            border: none;
+            font-size: 0.9rem;
+        }
+
+        .sidebar-nav .nav-link.logout:hover {
+            background: #dc2626;
+        }
+
+        .sidebar-user {
+            padding: 15px 20px;
+            border-top: 1px solid rgba(255, 255, 255, 0.1);
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        .user-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            color: white;
+        }
+
+        .profile-picture {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+            border: 2px solid white;
+        }
+
+        .user-details {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .user-name {
+            font-weight: 600;
+            font-size: 0.9rem;
+        }
+
+        .user-role {
+            font-size: 0.75rem;
+            opacity: 0.9;
+        }
+
+        /* MAIN CONTENT */
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow-x: hidden;
+        }
+
+        /* TOP BAR FOR MOBILE */
+        .top-bar {
+            background: var(--primary);
+            box-shadow: var(--shadow);
+            padding: 12px 20px;
+            display: none;
+            align-items: center;
+            justify-content: space-between;
+            border-bottom: 3px solid var(--primary-dark);
+        }
+
+        .top-bar-brand {
+            font-weight: 700;
+            font-size: 1.3rem;
+            color: white;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .top-bar-brand i {
+            font-size: 1.5rem;
+        }
+
+        .menu-toggle {
+            background: none;
+            border: none;
+            color: white;
+            font-size: 1.3rem;
+            cursor: pointer;
+        }
+
+        /* CONTENT STYLES */
+        .content {
+            padding: 25px;
+            max-width: 800px;
+            margin: 0 auto;
+            width: 100%;
+        }
+
+        .page-header {
+            background: white;
+            border-radius: var(--radius);
+            padding: 25px;
+            margin-bottom: 30px;
+            box-shadow: var(--shadow);
+            border-left: 5px solid var(--primary);
+        }
+
+        .page-title {
+            color: var(--primary);
+            margin-bottom: 8px;
+            font-weight: 700;
+            font-size: 1.8rem;
+        }
+
+        .page-description {
+            color: var(--gray);
+            margin-bottom: 0;
+            font-size: 1.1rem;
+        }
+
+        /* BACK BUTTON */
+        .btn-back {
+            background: #6b7280;
+            border: none;
+            color: white;
+            padding: 10px 20px;
+            border-radius: var(--radius);
+            font-weight: 600;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            text-decoration: none;
+            margin-bottom: 20px;
+            box-shadow: var(--shadow);
+        }
+
+        .btn-back:hover {
+            background: #4b5563;
+            color: white;
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        /* FORM STYLES */
+        .form-container {
+            background: white;
+            border-radius: var(--radius);
+            padding: 30px;
+            box-shadow: var(--shadow);
+        }
+
+        .form-group {
+            margin-bottom: 25px;
+        }
+
+        .form-label {
+            font-weight: 600;
+            color: var(--dark);
+            margin-bottom: 8px;
+            display: block;
+        }
+
+        .form-label.required::after {
+            content: " *";
+            color: #ef4444;
+        }
+
+        .form-control {
+            padding: 12px 16px;
+            border: 2px solid #e2e8f0;
+            border-radius: var(--radius);
+            font-size: 0.95rem;
+            transition: var(--transition);
+            width: 100%;
+        }
+
+        .form-control:focus {
+            outline: none;
+            border-color: var(--primary);
+            box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.1);
+        }
+
+        .form-textarea {
+            min-height: 120px;
+            resize: vertical;
+        }
+
+        .btn-submit {
+            background: var(--secondary);
+            border: none;
+            color: #333;
+            padding: 14px 30px;
+            border-radius: var(--radius);
+            font-weight: 600;
+            font-size: 1rem;
+            transition: var(--transition);
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            box-shadow: var(--shadow);
+            width: 100%;
+            justify-content: center;
+        }
+
+        .btn-submit:hover {
+            background: var(--accent);
+            color: #333;
+            transform: translateY(-2px);
+            box-shadow: var(--shadow-lg);
+        }
+
+        /* ALERT STYLES */
+        .alert {
+            border-radius: var(--radius);
+            border: none;
+            padding: 15px 20px;
+            margin-bottom: 25px;
+            box-shadow: var(--shadow);
+        }
+
+        .alert-success {
+            background: #d1fae5;
+            color: #065f46;
+            border-left: 4px solid #10b981;
+        }
+
+        .alert-danger {
+            background: #fee2e2;
+            color: #991b1b;
+            border-left: 4px solid #ef4444;
+        }
+
+        /* DEADLINE WARNING */
+        .deadline-warning {
+            background: #fffbeb;
+            border: 1px solid #fde68a;
+            border-radius: var(--radius);
+            padding: 12px 15px;
+            margin-top: 8px;
+            font-size: 0.85rem;
+            color: #92400e;
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .deadline-warning i {
+            color: #f59e0b;
+        }
+
+        /* KELAS INFO */
+        .kelas-info {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            background: #ecfdf5;
+            border-radius: var(--radius);
+            padding: 12px 15px;
+            margin-bottom: 15px;
+            border-left: 4px solid var(--primary);
+        }
+
+        .kelas-info i {
+            color: var(--primary);
+            font-size: 1.2rem;
+        }
+
+        /* MOBILE NAVIGATION */
+        .mobile-nav {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            background: white;
+            box-shadow: 0 -4px 12px rgba(0, 0, 0, 0.1);
+            display: flex;
+            justify-content: space-around;
+            padding: 12px 0;
+            z-index: 1000;
+            display: none;
+            border-top: 1px solid #e2e8f0;
+        }
+
+        .mobile-nav-item {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            padding: 8px 12px;
+            color: var(--gray);
+            text-decoration: none;
+            font-size: 0.8rem;
+            transition: var(--transition);
+            border-radius: 10px;
+        }
+
+        .mobile-nav-item.active, .mobile-nav-item:hover {
+            color: var(--primary);
+            background: rgba(16, 185, 129, 0.1);
+        }
+
+        .mobile-nav-item i {
+            font-size: 1.3rem;
+            margin-bottom: 4px;
+        }
+
+        /* CHARACTER COUNTER */
+        .char-counter {
+            font-size: 0.85rem;
+            color: var(--gray);
+            text-align: right;
+            margin-top: 5px;
+        }
+
+        .char-counter.warning {
+            color: #dc2626;
+        }
+
+        /* RESPONSIVE STYLES */
+        @media (max-width: 992px) {
+            .sidebar {
+                position: fixed;
+                left: -260px;
+                top: 0;
+                height: 100vh;
+                z-index: 1001;
+            }
+
+            .sidebar.active {
+                left: 0;
+            }
+
+            .top-bar {
+                display: flex;
+            }
+
+            .content {
+                padding: 20px;
+                padding-bottom: 90px;
+            }
+        }
+
+        @media (max-width: 768px) {
+            .content {
+                padding: 15px;
+                padding-bottom: 80px;
+            }
+
+            .page-header {
+                padding: 20px;
+                margin-bottom: 25px;
+            }
+
+            .page-title {
+                font-size: 1.5rem;
+            }
+
+            .form-container {
+                padding: 20px;
+            }
+
+            .mobile-nav {
+                display: flex;
+            }
+        }
+
+        @media (max-width: 480px) {
+            .content {
+                padding: 15px;
+                padding-bottom: 70px;
+            }
+
+            .page-header {
+                padding: 18px;
+            }
+
+            .form-container {
+                padding: 15px;
+            }
+        }
+
+        /* ANIMATIONS */
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(25px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .form-container, .alert {
+            animation: fadeIn 0.6s ease forwards;
+        }
+
+        /* OVERLAY FOR SIDEBAR */
+        .sidebar-overlay {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            z-index: 1000;
+            display: none;
+        }
+
+        .sidebar-overlay.active {
+            display: block;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Sidebar Overlay -->
+<div class="sidebar-overlay" id="sidebarOverlay"></div>
+
+<!-- Sidebar -->
+<div class="sidebar" id="sidebar">
+    <div class="sidebar-header">
+        <div class="sidebar-brand">
+            <i class="fas fa-chalkboard-teacher"></i>
+            <span>Dashboard Guru</span>
+        </div>
+    </div>
+    
+    <nav class="sidebar-nav">
+        <ul>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/dashboard') ?>">
+                    <i class="fas fa-home"></i>
+                    <span>Dashboard</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/kelas-guru') ?>">
+                    <i class="fas fa-school"></i>
+                    <span>Kelas Saya</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link active" href="<?= base_url('guru/tugas-anak') ?>">
+                    <i class="fas fa-tasks"></i>
+                    <span>Tugas Anak</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/penilaian') ?>">
+                    <i class="fas fa-clipboard-check"></i>
+                    <span>Penilaian</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/laporan-guru') ?>">
+                    <i class="fas fa-file-alt"></i>
+                    <span>Laporan</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link" href="<?= base_url('guru/pengaturan') ?>">
+                    <i class="fas fa-cog"></i>
+                    <span>Pengaturan</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a class="nav-link logout" href="<?= base_url('logout') ?>">
+                    <i class="fas fa-sign-out-alt"></i>
+                    <span>Logout</span>
+                </a>
+            </li>
+        </ul>
+    </nav>
+    
+    <div class="sidebar-user">
+        <div class="user-info">
+            <img src="<?= base_url('assets/img/' . $profile_picture) ?>" alt="Profile" class="profile-picture" onerror="this.src='data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iNDAiIGhlaWdodD0iNDAiIHZpZXdCb3g9IjAgMCA0MCA0MCIgZmlsbD0ibm9uZSIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj4KPGNpcmNsZSBjeD0iMjAiIGN5PSIyMCIgcj0iMjAiIGZpbGw9IiMxMGI5ODEiLz4KPHBhdGggZD0iTTIwIDIyQzIzLjMxMzcgMjIgMjYgMTkuMzEzNyAyNiAxNkMyNiAxMi42ODYzIDIzLjMxMzcgMTAgMjAgMTBDMTYuNjg2MyAxMCAxNCAxMy42ODYzIDE0IDE2QzE0IDE5LjMxMzcgMTYuNjg2MyAyMiAyMCAyMloiIGZpbGw9IndoaXRlIi8+CjxwYXRoIGQ9Ik0yOCAzMEMyOCAyNy43OTAyIDI2LjIwOTggMjYgMjQgMjZIMTZDMTMuNzkwMiAyNiAxMiAyNy43OTAyIDEyIDMwVjMxQzEyIDMxLjU1MjMgMTIuNDQ3NyAzMiAxMyAzMkgyN0MyNy41NTIzIDMyIDI4IDM1LjU1MjMgMjggMzFWMzBaIiBmaWxsPSJ3aGl0ZSIvPgo8L3N2Zz4K'">
+            <div class="user-details">
+                <div class="user-name"><?= htmlspecialchars($nama_guru) ?></div>
+                <div class="user-role"><?= htmlspecialchars($user_role) ?></div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Main Content -->
+<div class="main-content">
+    <!-- Top Bar for Mobile -->
+    <div class="top-bar">
+        <div class="top-bar-brand">
+            <i class="fas fa-tasks"></i>
+            <span>Tambah Tugas</span>
+        </div>
+        <button class="menu-toggle" id="menuToggle">
+            <i class="fas fa-bars"></i>
+        </button>
+    </div>
+
+    <div class="content">
+        <!-- Back Button -->
+        <a href="<?= base_url('guru/tugas-anak') ?>" class="btn-back">
+            <i class="fas fa-arrow-left"></i> Kembali ke Daftar Tugas
+        </a>
+
+        <!-- Page Header -->
+        <div class="page-header">
+            <h1 class="page-title">Tambah Tugas Baru</h1>
+            <p class="page-description">Isi form berikut untuk membuat tugas baru untuk anak</p>
+        </div>
+
+        <!-- Alert -->
+        <?php if ($errorMsg): ?>
+            <div class="alert alert-danger alert-dismissible fade show">
+                <div class="d-flex align-items-center">
+                    <i class="fas fa-exclamation-circle me-2"></i>
+                    <div><?= htmlspecialchars($errorMsg) ?></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+
+        <?php if ($successMsg): ?>
+            <div class="alert alert-success alert-dismissible fade show">
+                <div class="d-flex align-items-center">
+                    <i class="fas fa-check-circle me-2"></i>
+                    <div><?= htmlspecialchars($successMsg) ?></div>
+                </div>
+                <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+            </div>
+        <?php endif; ?>
+
+        <!-- Form Container -->
+        <div class="form-container">
+            <form method="POST" action="<?= base_url('guru/tugas-add') ?>" id="tugasForm">
+                <?= csrf_field() ?>
+                <!-- Hidden input untuk id_guru -->
+                <input type="hidden" name="id_guru" value="<?= $id_guru ?>">
+                
+                <div class="form-group">
+                    <label class="form-label required">Judul Tugas</label>
+                    <input type="text" name="judul" class="form-control" 
+                        placeholder="Tambahkan judul tugas" 
+                           maxlength="150" required>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label">Deskripsi Tugas</label>
+                    <textarea name="deskripsi" class="form-control form-textarea" 
+                              placeholder="Deskripsi tugas, instruksi pengerjaan, atau catatan penting..." 
+                              id="deskripsi"></textarea>
+                    <div class="char-counter" id="charCounter">0/1000 karakter</div>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Kelas</label>
+                    <select name="id_kelas" class="form-control" required>
+                        <option value="">-- Pilih Kelas --</option>
+                        <?php if (count($kelas) > 0): ?>
+                            <?php foreach ($kelas as $k): ?>
+                                <option value="<?= $k['id_kelas'] ?>">
+                                    <?= htmlspecialchars($k['nama_kelas']) ?>
+                                </option>
+                            <?php endforeach; ?>
+                        <?php else: ?>
+                            <option value="" disabled>Anda tidak mengajar kelas apapun</option>
+                        <?php endif; ?>
+                    </select>
+                </div>
+
+                <div class="form-group">
+                    <label class="form-label required">Deadline</label>
+                    <input type="datetime-local" name="deadline" 
+                           class="form-control" 
+                           value="<?= $defaultDeadline ?>"
+                           min="<?= date('Y-m-d\TH:i', strtotime('+1 hour')) ?>"
+                           required>
+                </div>
+
+                <button type="submit" class="btn-submit" <?= count($kelas) == 0 ? 'disabled' : '' ?>>
+                    <i class="fas fa-plus-circle"></i> 
+                    <?= count($kelas) > 0 ? 'Buat Tugas' : 'Tidak ada kelas yang diajar' ?>
+                </button>
+            </form>
+        </div>
+    </div>
+</div>
+
+<!-- Mobile Navigation -->
+<div class="mobile-nav">
+    <a href="<?= base_url('guru/tugas-anak') ?>" class="mobile-nav-item active">
+        <i class="fas fa-tasks"></i>
+        <span>Tugas</span>
+    </a>
+    <a href="<?= base_url('guru/penilaian') ?>" class="mobile-nav-item">
+        <i class="fas fa-clipboard-check"></i>
+        <span>Nilai</span>
+    </a>
+    <a href="<?= base_url('guru/laporan-guru') ?>" class="mobile-nav-item">
+        <i class="fas fa-file-alt"></i>
+        <span>Laporan</span>
+    </a>
+    <a href="<?= base_url('guru/pengaturan') ?>" class="mobile-nav-item">
+        <i class="fas fa-cog"></i>
+        <span>Pengaturan</span>
+    </a>
+</div>
+
+<script>
+    // Sidebar toggle functionality
+    const menuToggle = document.getElementById('menuToggle');
+    const sidebar = document.getElementById('sidebar');
+    const sidebarOverlay = document.getElementById('sidebarOverlay');
+    
+    menuToggle.addEventListener('click', () => {
+        sidebar.classList.toggle('active');
+        sidebarOverlay.classList.toggle('active');
+    });
+    
+    sidebarOverlay.addEventListener('click', () => {
+        sidebar.classList.remove('active');
+        sidebarOverlay.classList.remove('active');
+    });
+
+    // Character counter for description
+    const deskripsiInput = document.getElementById('deskripsi');
+    const charCounter = document.getElementById('charCounter');
+    
+    if (deskripsiInput && charCounter) {
+        deskripsiInput.addEventListener('input', function() {
+            const charCount = this.value.length;
+            charCounter.textContent = `${charCount}/1000 karakter`;
+            
+            if (charCount > 1000) {
+                charCounter.classList.add('warning');
+                // Potong teks jika melebihi 1000 karakter
+                this.value = this.value.substring(0, 1000);
+                charCounter.textContent = '1000/1000 karakter (maksimal)';
+            } else if (charCount > 900) {
+                charCounter.classList.add('warning');
+            } else {
+                charCounter.classList.remove('warning');
+            }
+        });
+    }
+
+    // Deadline validation
+    const deadlineInput = document.querySelector('input[name="deadline"]');
+    if (deadlineInput) {
+        deadlineInput.addEventListener('change', function() {
+            const selectedDate = new Date(this.value);
+            const now = new Date();
+            
+            // Cek jika deadline kurang dari 1 jam dari sekarang
+            const oneHourFromNow = new Date(now.getTime() + (60 * 60 * 1000));
+            
+            if (selectedDate < oneHourFromNow) {
+                alert('Deadline harus minimal 1 jam dari sekarang. Siswa membutuhkan waktu untuk mengerjakan tugas.');
+                // Set ke default (besok jam 15:00)
+                const tomorrow = new Date();
+                tomorrow.setDate(tomorrow.getDate() + 1);
+                tomorrow.setHours(15, 0, 0, 0);
+                this.value = tomorrow.toISOString().slice(0, 16);
+            }
+        });
+    }
+
+    // Title character counter
+    const judulInput = document.querySelector('input[name="judul"]');
+    if (judulInput) {
+        judulInput.addEventListener('input', function() {
+            if (this.value.length > 150) {
+                this.value = this.value.substring(0, 150);
+            }
+        });
+    }
+
+    // Form submission validation
+    const tugasForm = document.getElementById('tugasForm');
+    if (tugasForm) {
+        tugasForm.addEventListener('submit', function(e) {
+            const kelasSelect = document.querySelector('select[name="id_kelas"]');
+            const judul = document.querySelector('input[name="judul"]').value.trim();
+            
+            // Validasi kelas dipilih
+            if (!kelasSelect.value) {
+                e.preventDefault();
+                alert('Silakan pilih kelas untuk tugas ini.');
+                kelasSelect.focus();
+                return false;
+            }
+            
+            // Validasi judul tidak kosong
+            if (!judul) {
+                e.preventDefault();
+                alert('Judul tugas tidak boleh kosong.');
+                document.querySelector('input[name="judul"]').focus();
+                return false;
+            }
+            
+            // Validasi judul minimal 3 karakter
+            if (judul.length < 3) {
+                e.preventDefault();
+                alert('Judul tugas minimal 3 karakter.');
+                document.querySelector('input[name="judul"]').focus();
+                return false;
+            }
+            
+            return true;
+        });
+    }
+    
+    // Auto-hide alerts after 5 seconds
+    document.addEventListener('DOMContentLoaded', function() {
+        const alerts = document.querySelectorAll('.alert');
+        alerts.forEach(alert => {
+            setTimeout(() => {
+                if (alert && alert.parentNode) {
+                    const bsAlert = new bootstrap.Alert(alert);
+                    bsAlert.close();
+                }
+            }, 5000);
+        });
+    });
+
+    // Set minimum datetime to current time + 1 hour
+    document.addEventListener('DOMContentLoaded', function() {
+        const now = new Date();
+        now.setHours(now.getHours() + 1);
+        const minDateTime = now.toISOString().slice(0, 16);
+        
+        const datetimeInput = document.querySelector('input[type="datetime-local"]');
+        if (datetimeInput) {
+            datetimeInput.setAttribute('min', minDateTime);
+        }
+    });
+</script>
+
+</body>
+</html>
