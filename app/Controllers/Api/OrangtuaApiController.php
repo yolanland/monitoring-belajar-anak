@@ -515,6 +515,8 @@ class OrangtuaApiController extends BaseController
             $username  = trim((string) ($input['username'] ?? $data['username'] ?? ''));
             $nama      = trim((string) ($input['nama'] ?? $input['nama_anak'] ?? $data['nama_anak'] ?? ''));
             $panggilan = trim((string) ($input['nama_panggilan'] ?? $data['nama_panggilan'] ?? ''));
+            $hasNoHp   = array_key_exists('no_hp', $input);
+            $noHp      = $hasNoHp ? trim((string) $input['no_hp']) : null;
 
             if ($username === '' || $nama === '') {
                 return $this->response->setStatusCode(400)->setJSON([
@@ -536,6 +538,12 @@ class OrangtuaApiController extends BaseController
                 'nama_anak'      => $nama,
                 'nama_panggilan' => $panggilan,
             ]);
+
+            if ($hasNoHp && $id_ortu > 0) {
+                $this->db->table('orang_tua')->where('id_ortu', $id_ortu)->update([
+                    'no_hp' => $noHp,
+                ]);
+            }
 
             try {
                 session()->set([

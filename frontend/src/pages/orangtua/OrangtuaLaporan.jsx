@@ -88,9 +88,6 @@ export default function OrangtuaLaporan() {
             <i className="fas fa-folder-open" />
             <span>Daftar Berkas Laporan Hasil Belajar</span>
           </h3>
-          <span className="badge-theme badge-orange">
-            <i className="fas fa-file-pdf" /> Arsip Digital
-          </span>
         </div>
         <div className="theme-card-body p-0">
           {loading ? (
@@ -102,7 +99,7 @@ export default function OrangtuaLaporan() {
             </div>
           ) : laporanList.length === 0 ? (
             <div className="text-center py-5 text-muted">
-              <i className="fas fa-file-excel fs-1 text-secondary opacity-50 mb-3" />
+              <i className="fas fa-folder-open fs-1 text-secondary opacity-50 mb-3" />
               <h5 className="fw-bold text-dark">Belum ada dokumen laporan</h5>
               <p className="mb-0">
                 Laporan evaluasi berkala ananda akan muncul di sini setelah diunggah oleh guru pengajar.
@@ -143,7 +140,19 @@ export default function OrangtuaLaporan() {
                         </td>
                         <td>
                           <span className="text-break font-monospace small bg-light px-2 py-1 rounded">
-                            <i className="fas fa-file-pdf text-danger me-1" />
+                            <i
+                              className={`fas ${
+                                /\.pdf$/i.test(item.file_laporan || '')
+                                  ? 'fa-file-pdf text-danger'
+                                  : /\.(xlsx?|csv)$/i.test(item.file_laporan || '')
+                                    ? 'fa-file-excel text-success'
+                                    : /\.(docx?)$/i.test(item.file_laporan || '')
+                                      ? 'fa-file-word text-primary'
+                                      : /\.(png|jpe?g|webp)$/i.test(item.file_laporan || '')
+                                        ? 'fa-file-image text-warning'
+                                        : 'fa-file-alt text-secondary'
+                              } me-1`}
+                            />
                             {item.file_laporan}
                           </span>
                         </td>

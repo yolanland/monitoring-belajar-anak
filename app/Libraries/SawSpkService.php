@@ -123,9 +123,35 @@ class SawSpkService
             return ['success' => false, 'code' => 422, 'message' => $penilaianCheck['message']];
         }
 
-        $penilaianHeader = $penilaianCheck['header'];
+        $penilaianHeader  = $penilaianCheck['header'];
         $penilaianDetails = $penilaianCheck['details_by_aspek'];
         $aspekWajib       = $penilaianCheck['aspek_wajib'];
+
+        // 1b. Validasi & gabungkan sumber nilai multi-tab:
+        //     Wajib 3 Tab: IQRO (LANCAR=100, ULANGI=0 -> Keagamaan & Moral),
+        //                  ABACAGA (LANCAR=100, ULANGI=0 -> Bahasa),
+        //                  Penilaian SPK (7 Aspek 1-100)
+        //     Opsional   : Penilaian Tambahan (1-100 -> Aspek pilihan Guru)
+        $multiTabCheck = $this->resolveAndMergeMultiTabScores($idAnak, $periode, $aspekWajib, $penilaianDetails);
+        if (! $multiTabCheck['valid']) {
+            if ($pemicu === 'auto_modul3') {
+                return $this->recordBlockedAutoRun(
+                    $anak,
+                    $periode,
+                    (int) $penilaianHeader['id_penilaian'],
+                    null,
+                    $idGuru,
+                    $pemicu,
+                    $multiTabCheck['message'],
+                    (int) $penilaianHeader['versi']
+                );
+            }
+
+            return ['success' => false, 'code' => 422, 'message' => $multiTabCheck['message']];
+        }
+
+        $penilaianDetails     = $multiTabCheck['merged_details'];
+        $ringkasanSumberNilai = $multiTabCheck['ringkasan_sumber_nilai'];
 
         // 2. Validasi konfigurasi SAW aktif (harus tervalidasi, total bobot aktif 100%, & pemetaan skor lengkap)
         $konfigCheck = $this->konfigModel->resolveActiveValidatedConfig($idPeriode, $overrideIdKonfig);
@@ -511,7 +537,7 @@ class SawSpkService
 
             $kodePerhitungan = 'SAW-' . date('YmdHis') . '-A' . $idAnak . '-P' . $idPeriode . '-' . random_int(100, 999);
 
-            $this->db->table('spk_perhitungan')->insert([
+            $insertHeaderData = [
                 'kode_perhitungan'             => $kodePerhitungan,
                 'id_anak'                      => $idAnak,
                 'id_penilaian'                 => (int) $penilaianHeader['id_penilaian'],
@@ -535,7 +561,11 @@ class SawSpkService
                 'dihitung_pada'                => $now,
                 'created_at'                   => $now,
                 'updated_at'                   => $now,
-            ]);
+            ];
+            if ($this->db->fieldExists('ringkasan_sumber_nilai_json', 'spk_perhitungan')) {
+                $insertHeaderData['ringkasan_sumber_nilai_json'] = json_encode($ringkasanSumberNilai, JSON_UNESCAPED_UNICODE);
+            }
+            $this->db->table('spk_perhitungan')->insert($insertHeaderData);
             $idPerhitungan = (int) $this->db->insertID();
 
             foreach ($hasilPerAspek as $ha) {
@@ -984,6 +1014,245 @@ class SawSpkService
             'sedang' => 4.0,
             default => 2.0,
         };
+    }
+
+    /**
+     * Mengambil, memvalidasi, dan menggabungkan nilai dari:
+     * - Tab 1: IQRO (WAJIB, LANCAR = 100, ULANGI = 0 -> memperkaya Aspek Keagamaan & Moral; Jilid/Halaman hanya catatan)
+     * - Tab 2: ABACAGA (WAJIB, LANCAR = 100, ULANGI = 0 -> memperkaya Aspek Bahasa; Jilid/Halaman hanya catatan)
+     * - Tab 3: Penilaian Tambahan (OPSIONAL, skor 1-100 -> memperkaya Aspek pilihan Guru)
+     * - Tab 4: Penilaian SPK 7 Aspek (WAJIB, skor 1-100)
+     *
+     * @param array<string, mixed>              $periode
+     * @param list<array<string, mixed>>        $aspekWajib
+     * @param array<int, array<string, mixed>>  $penilaianDetails
+     * @return array<string, mixed>
+     */
+    public function resolveAndMergeMultiTabScores(
+        int $idAnak,
+        array $periode,
+        array $aspekWajib,
+        array $penilaianDetails
+    ): array {
+        $idPeriode  = (int) $periode['id_periode'];
+        $tglMulai   = (string) ($periode['tanggal_mulai'] ?? '2000-01-01');
+        $tglSelesai = (string) ($periode['tanggal_selesai'] ?? '2099-12-31');
+
+        // 1. Ambil nilai IQRO pada periode terpilih
+        $iqroRows = $this->db->table('penilaian_iqro')
+            ->where('id_anak', $idAnak)
+            ->groupStart()
+                ->where('id_periode', $idPeriode)
+                ->orGroupStart()
+                    ->where('id_periode IS NULL', null, false)
+                    ->where('tanggal_nilai >=', $tglMulai)
+                    ->where('tanggal_nilai <=', $tglSelesai)
+                ->groupEnd()
+            ->groupEnd()
+            ->orderBy('tanggal_nilai', 'DESC')
+            ->orderBy('id_penilaian_iqro', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        // 2. Ambil nilai ABACAGA pada periode terpilih
+        $abacagaRows = $this->db->table('penilaian_abacaga')
+            ->where('id_anak', $idAnak)
+            ->groupStart()
+                ->where('id_periode', $idPeriode)
+                ->orGroupStart()
+                    ->where('id_periode IS NULL', null, false)
+                    ->where('tanggal_nilai >=', $tglMulai)
+                    ->where('tanggal_nilai <=', $tglSelesai)
+                ->groupEnd()
+            ->groupEnd()
+            ->orderBy('tanggal_nilai', 'DESC')
+            ->orderBy('id_penilaian_abacaga', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        // 3. Validasi syarat wajib 3 tab (IQRO, ABACAGA, dan Penilaian SPK 7 Aspek)
+        $missingTabs = [];
+        if (empty($iqroRows)) {
+            $missingTabs[] = 'Penilaian IQRO';
+        }
+        if (empty($abacagaRows)) {
+            $missingTabs[] = 'Penilaian ABACAGA';
+        }
+        if (! empty($missingTabs)) {
+            return [
+                'valid'        => false,
+                'missing_tabs' => $missingTabs,
+                'message'      => 'Perhitungan SPK belum dapat dijalankan karena penilaian wajib pada periode ini belum lengkap: '
+                    . implode(' dan ', $missingTabs)
+                    . '. Pastikan 3 tab wajib (IQRO, ABACAGA, dan Penilaian SPK 7 Aspek) sudah diisi terlebih dahulu.',
+            ];
+        }
+
+        // Konversi IQRO: LANCAR = 100, ULANGI = 0
+        $iqroSum = 0;
+        foreach ($iqroRows as $ir) {
+            $iqroSum += strtoupper(trim((string) ($ir['nilai'] ?? ''))) === 'LANCAR' ? 100 : 0;
+        }
+        $skorIqro   = round($iqroSum / count($iqroRows), 1);
+        $latestIqro = $iqroRows[0];
+
+        // Konversi ABACAGA: LANCAR = 100, ULANGI = 0
+        $abacagaSum = 0;
+        foreach ($abacagaRows as $ar) {
+            $abacagaSum += strtoupper(trim((string) ($ar['nilai'] ?? ''))) === 'LANCAR' ? 100 : 0;
+        }
+        $skorAbacaga   = round($abacagaSum / count($abacagaRows), 1);
+        $latestAbacaga = $abacagaRows[0];
+
+        // 4. Ambil Penilaian Tambahan (OPSIONAL) pada periode terpilih
+        $tambahanRows = [];
+        if ($this->db->tableExists('penilaian_tambahan')) {
+            $tambahanRows = $this->db->table('penilaian_tambahan pt')
+                ->select('pt.*, r.nama_aspek, r.kode_aspek')
+                ->join('ref_aspek_perkembangan r', 'pt.id_aspek = r.id_aspek', 'left')
+                ->where('pt.id_anak', $idAnak)
+                ->groupStart()
+                    ->where('pt.id_periode', $idPeriode)
+                    ->orGroupStart()
+                        ->where('pt.id_periode IS NULL', null, false)
+                        ->where('pt.tanggal_nilai >=', $tglMulai)
+                        ->where('pt.tanggal_nilai <=', $tglSelesai)
+                    ->groupEnd()
+                ->groupEnd()
+                ->orderBy('pt.tanggal_nilai', 'DESC')
+                ->orderBy('pt.id_penilaian_tambahan', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
+
+        $tambahanByAspek = [];
+        $tambahanSummaryItems = [];
+        foreach ($tambahanRows as $tr) {
+            $aid = (int) $tr['id_aspek'];
+            $tambahanByAspek[$aid][] = $tr;
+            $tambahanSummaryItems[]  = [
+                'id_penilaian_tambahan' => (int) $tr['id_penilaian_tambahan'],
+                'id_aspek'              => $aid,
+                'nama_aspek'            => (string) ($tr['nama_aspek'] ?? '-'),
+                'nama_penilaian'        => (string) $tr['nama_penilaian'],
+                'nilai'                 => (int) $tr['nilai'],
+                'catatan_guru'          => $tr['catatan_guru'] ?? null,
+                'tanggal_nilai'         => (string) $tr['tanggal_nilai'],
+            ];
+        }
+
+        // Identifikasi ID Aspek Keagamaan & Moral (untuk IQRO) dan Aspek Bahasa (untuk ABACAGA)
+        $idAspekAgama  = 7;
+        $idAspekBahasa = 4;
+        foreach ($aspekWajib as $aw) {
+            $kode = strtolower(trim((string) ($aw['kode_aspek'] ?? '')));
+            if ($kode === 'keagamaan_moral') {
+                $idAspekAgama = (int) $aw['id_aspek'];
+            } elseif ($kode === 'bahasa') {
+                $idAspekBahasa = (int) $aw['id_aspek'];
+            }
+        }
+
+        // 5. Gabungkan skor per aspek secara transparan (Cara A)
+        $mergedDetails  = $penilaianDetails;
+        $rincian7Aspek  = [];
+
+        foreach ($aspekWajib as $aw) {
+            $aid         = (int) $aw['id_aspek'];
+            $skorSpkAwal = (int) ($penilaianDetails[$aid]['nilai'] ?? 50);
+
+            $komponen = [
+                [
+                    'sumber' => 'Penilaian SPK',
+                    'label'  => 'Skor Observasi Aspek',
+                    'nilai'  => $skorSpkAwal,
+                ],
+            ];
+
+            if ($aid === $idAspekAgama) {
+                $komponen[] = [
+                    'sumber' => 'IQRO',
+                    'label'  => 'Konversi IQRO (' . count($iqroRows) . ' catatan, terbaru: ' . $latestIqro['nilai'] . ')',
+                    'nilai'  => $skorIqro,
+                ];
+            }
+
+            if ($aid === $idAspekBahasa) {
+                $komponen[] = [
+                    'sumber' => 'ABACAGA',
+                    'label'  => 'Konversi ABACAGA (' . count($abacagaRows) . ' catatan, terbaru: ' . $latestAbacaga['nilai'] . ')',
+                    'nilai'  => $skorAbacaga,
+                ];
+            }
+
+            if (! empty($tambahanByAspek[$aid])) {
+                $sumT  = 0;
+                $names = [];
+                foreach ($tambahanByAspek[$aid] as $tItem) {
+                    $sumT   += (int) $tItem['nilai'];
+                    $names[] = (string) $tItem['nama_penilaian'];
+                }
+                $avgT = round($sumT / count($tambahanByAspek[$aid]), 1);
+                $komponen[] = [
+                    'sumber' => 'Penilaian Tambahan',
+                    'label'  => implode(', ', array_unique($names)),
+                    'nilai'  => $avgT,
+                ];
+            }
+
+            $totalVal = 0.0;
+            foreach ($komponen as $kItem) {
+                $totalVal += (float) $kItem['nilai'];
+            }
+            $skorAkhir = max(1, min(100, (int) round($totalVal / count($komponen))));
+
+            $mergedDetails[$aid]['nilai_spk_awal'] = $skorSpkAwal;
+            $mergedDetails[$aid]['nilai']          = $skorAkhir;
+
+            $rincian7Aspek[] = [
+                'id_aspek'            => $aid,
+                'kode_aspek'          => (string) ($aw['kode_aspek'] ?? ''),
+                'nama_aspek'          => (string) ($aw['nama_aspek'] ?? ''),
+                'skor_spk_awal'       => $skorSpkAwal,
+                'skor_akhir_gabungan' => $skorAkhir,
+                'diperkaya'           => count($komponen) > 1,
+                'komponen'            => $komponen,
+            ];
+        }
+
+        return [
+            'valid'                  => true,
+            'message'                => 'OK',
+            'merged_details'         => $mergedDetails,
+            'ringkasan_sumber_nilai' => [
+                'iqro' => [
+                    'terisi'           => true,
+                    'jumlah_catatan'   => count($iqroRows),
+                    'nilai_terakhir'   => (string) $latestIqro['nilai'],
+                    'skor_konversi'    => $skorIqro,
+                    'jilid_terakhir'   => (string) ($latestIqro['jilid'] ?? '-'),
+                    'halaman_terakhir' => (string) ($latestIqro['halaman'] ?? '-'),
+                    'tanggal_terakhir' => (string) ($latestIqro['tanggal_nilai'] ?? ''),
+                    'aspek_tujuan'     => 'Keagamaan dan Moral',
+                ],
+                'abacaga' => [
+                    'terisi'           => true,
+                    'jumlah_catatan'   => count($abacagaRows),
+                    'nilai_terakhir'   => (string) $latestAbacaga['nilai'],
+                    'skor_konversi'    => $skorAbacaga,
+                    'jilid_terakhir'   => (string) ($latestAbacaga['jilid'] ?? '-'),
+                    'halaman_terakhir' => (string) ($latestAbacaga['halaman'] ?? '-'),
+                    'tanggal_terakhir' => (string) ($latestAbacaga['tanggal_nilai'] ?? ''),
+                    'aspek_tujuan'     => 'Bahasa',
+                ],
+                'tambahan' => [
+                    'opsional'       => true,
+                    'jumlah_catatan' => count($tambahanSummaryItems),
+                    'items'          => $tambahanSummaryItems,
+                ],
+                'rincian_7_aspek' => $rincian7Aspek,
+            ],
+        ];
     }
 }
 

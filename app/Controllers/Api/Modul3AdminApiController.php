@@ -83,8 +83,55 @@ class Modul3AdminApiController extends Modul3BaseApiController
                 $onlyActive,
                 $tahunAjaran !== null ? (string) $tahunAjaran : null
             ),
-            'mode' => 'read_only_monitoring',
         ]);
+    }
+
+    /**
+     * POST /api/admin/modul3/periode
+     */
+    public function periodeStore(): ResponseInterface
+    {
+        $idAdmin = $this->getActorIdFromToken('id_admin', 'admin_id');
+        $input   = $this->getJsonOrPostInput();
+        $res     = $this->periodeModel->createPeriodeByAdmin($idAdmin, $input);
+
+        if (! $res['success']) {
+            return $this->jsonError($res['message'], 422);
+        }
+
+        return $this->jsonSuccess(['periode' => $res['data']], $res['message'], 201);
+    }
+
+    /**
+     * POST|PUT /api/admin/modul3/periode/(:num)
+     */
+    public function periodeUpdate(int $id): ResponseInterface
+    {
+        $idAdmin = $this->getActorIdFromToken('id_admin', 'admin_id');
+        $input   = $this->getJsonOrPostInput();
+        $res     = $this->periodeModel->updatePeriodeByAdmin($id, $input, $idAdmin);
+
+        if (! $res['success']) {
+            return $this->jsonError($res['message'], 422);
+        }
+
+        return $this->jsonSuccess(['periode' => $res['data']], $res['message']);
+    }
+
+    /**
+     * DELETE /api/admin/modul3/periode/(:num)
+     */
+    public function periodeDelete(int $id): ResponseInterface
+    {
+        try {
+            $res = $this->periodeModel->deletePeriodeSafe($id);
+            if (! $res['success']) {
+                return $this->jsonError($res['message'], 409);
+            }
+            return $this->jsonSuccess([], $res['message']);
+        } catch (\Throwable $e) {
+            return $this->jsonError($e->getMessage(), 409);
+        }
     }
 
     /**
@@ -138,6 +185,7 @@ class Modul3AdminApiController extends Modul3BaseApiController
         $tingkat    = $this->request->getGet('tingkat_kesulitan');
         $onlyActRaw = $this->request->getGet('only_active');
         $search     = $this->request->getGet('q');
+        $semTarget  = $this->request->getGet('semester_target');
 
         $onlyActive = null;
         if ($onlyActRaw !== null && $onlyActRaw !== '') {
@@ -148,7 +196,8 @@ class Modul3AdminApiController extends Modul3BaseApiController
             $idAspek,
             $tingkat !== null ? (string) $tingkat : null,
             $onlyActive,
-            $search !== null ? (string) $search : null
+            $search !== null ? (string) $search : null,
+            $semTarget !== null ? (string) $semTarget : null
         );
 
         return $this->jsonSuccess([
@@ -290,6 +339,25 @@ class Modul3AdminApiController extends Modul3BaseApiController
 
         $konfigModel = new \App\Models\SpkKonfigurasiModel();
         $res = $konfigModel->assignAllKegiatanToPeriode($idPeriode);
+
+        if (! $res['success']) {
+            return $this->jsonError($res['message'], (int) ($res['code'] ?? 422));
+        }
+
+        return $this->jsonSuccess($res['data'] ?? [], $res['message']);
+    }
+
+    /**
+     * POST /api/admin/modul5/periode/(:num)/kegiatan/bulk
+     */
+    public function periodeKegiatanBulk(int $idPeriode): ResponseInterface
+    {
+        $input     = $this->getJsonOrPostInput();
+        $action    = (string) ($input['action'] ?? '');
+        $relasiIds = is_array($input['relasi_ids'] ?? null) ? $input['relasi_ids'] : [];
+
+        $konfigModel = new \App\Models\SpkKonfigurasiModel();
+        $res         = $konfigModel->bulkUpdatePeriodeKegiatan($idPeriode, $action, $relasiIds);
 
         if (! $res['success']) {
             return $this->jsonError($res['message'], (int) ($res['code'] ?? 422));

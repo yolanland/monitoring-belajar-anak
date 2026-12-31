@@ -1082,17 +1082,63 @@ class SpkKonfigurasiModel extends Model
      */
     public function getKegiatanByPeriode(int $idPeriode, bool $onlyActive = false): array
     {
+        $hasSemTarget = $this->db->fieldExists('semester_target', 'kegiatan');
+        $semSelect    = $hasSemTarget ? ', k.semester_target' : '';
+
         $builder = $this->db->table('kegiatan_periode kp')
-            ->select('kp.id AS id_relasi, kp.id_kegiatan, kp.id_periode, kp.is_active AS aktif_semester, kp.catatan_semester, kp.created_at, k.nama_kegiatan, k.tingkat_kesulitan, k.is_active AS kegiatan_aktif, p.nama_periode, p.tahun_ajaran, p.semester')
+            ->select('kp.id AS id_relasi, kp.id_kegiatan, kp.id_periode, kp.is_active AS aktif_semester, kp.catatan_semester, kp.created_at, k.nama_kegiatan, k.tingkat_kesulitan' . $semSelect . ', k.is_active AS kegiatan_aktif, p.nama_periode, p.tahun_ajaran, p.semester')
             ->join('kegiatan k', 'kp.id_kegiatan = k.id_kegiatan', 'inner')
             ->join('periode_penilaian p', 'kp.id_periode = p.id_periode', 'inner')
             ->where('kp.id_periode', $idPeriode);
+
+        if ($hasSemTarget) {
+            $builder->where('k.semester_target = p.semester', null, false);
+        }
 
         if ($onlyActive) {
             $builder->where('kp.is_active', 1)->where('k.is_active', 1);
         }
 
-        return $builder->orderBy('k.nama_kegiatan', 'ASC')->get()->getResultArray();
+        $rows = $builder->orderBy('k.nama_kegiatan', 'ASC')->get()->getResultArray();
+        if (empty($rows)) {
+            return [];
+        }
+
+        $kegiatanIds = array_values(array_unique(array_map(
+            static fn (array $r): int => (int) $r['id_kegiatan'],
+            $rows
+        )));
+
+        $aspekMap = [];
+        if (! empty($kegiatanIds)) {
+            $aspekRows = $this->db->table('kegiatan_aspek ka')
+                ->select('ka.id_kegiatan, r.id_aspek, r.kode_aspek, r.nama_aspek, r.urutan')
+                ->join('ref_aspek_perkembangan r', 'ka.id_aspek = r.id_aspek', 'inner')
+                ->whereIn('ka.id_kegiatan', $kegiatanIds)
+                ->orderBy('r.urutan', 'ASC')
+                ->orderBy('r.id_aspek', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            foreach ($aspekRows as $ar) {
+                $kid = (int) $ar['id_kegiatan'];
+                $aspekMap[$kid][] = [
+                    'id_aspek'   => (int) $ar['id_aspek'],
+                    'kode_aspek' => (string) $ar['kode_aspek'],
+                    'nama_aspek' => (string) $ar['nama_aspek'],
+                ];
+            }
+        }
+
+        foreach ($rows as &$row) {
+            $kid                  = (int) $row['id_kegiatan'];
+            $linked               = $aspekMap[$kid] ?? [];
+            $row['aspek_terkait'] = $linked;
+            $row['aspek_ids']     = array_map(static fn (array $a): int => (int) $a['id_aspek'], $linked);
+        }
+        unset($row);
+
+        return $rows;
     }
 
     /**
@@ -1103,10 +1149,15 @@ class SpkKonfigurasiModel extends Model
      */
     public function assignKegiatanToPeriode(?int $idGuru, array $payload): array
     {
-        $idPeriode = (int) ($payload['id_periode'] ?? 0);
-        if ($idPeriode <= 0 || $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->countAllResults() === 0) {
+        $idPeriode  = (int) ($payload['id_periode'] ?? 0);
+        $periodeRow = $idPeriode > 0
+            ? $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->get()->getRowArray()
+            : null;
+        if (! $periodeRow) {
             return ['success' => false, 'code' => 422, 'message' => 'Periode / semester penilaian tidak ditemukan.'];
         }
+        $periodeSemester = ucfirst(strtolower(trim((string) ($periodeRow['semester'] ?? ''))));
+        $hasSemTarget    = $this->db->fieldExists('semester_target', 'kegiatan');
 
         $items = [];
         if (isset($payload['kegiatan_ids']) && is_array($payload['kegiatan_ids'])) {
@@ -1132,10 +1183,27 @@ class SpkKonfigurasiModel extends Model
         try {
             foreach ($items as $item) {
                 $idKegiatan = (int) ($item['id_kegiatan'] ?? 0);
-                if ($idKegiatan <= 0 || $this->db->table('kegiatan')->where('id_kegiatan', $idKegiatan)->countAllResults() === 0) {
+                $kegRow     = $idKegiatan > 0
+                    ? $this->db->table('kegiatan')->where('id_kegiatan', $idKegiatan)->get()->getRowArray()
+                    : null;
+                if (! $kegRow) {
                     $this->db->transRollback();
 
                     return ['success' => false, 'code' => 404, 'message' => 'Kegiatan #' . $idKegiatan . ' tidak ditemukan.'];
+                }
+
+                // Pastikan kegiatan Ganjil hanya untuk Semester Ganjil, dan Genap hanya untuk Genap
+                if ($hasSemTarget && in_array($periodeSemester, ['Ganjil', 'Genap'], true)) {
+                    $kegSem = ucfirst(strtolower(trim((string) ($kegRow['semester_target'] ?? ''))));
+                    if (in_array($kegSem, ['Ganjil', 'Genap'], true) && $kegSem !== $periodeSemester) {
+                        $this->db->transRollback();
+
+                        return [
+                            'success' => false,
+                            'code'    => 422,
+                            'message' => 'Kegiatan "' . $kegRow['nama_kegiatan'] . '" merupakan kegiatan Semester ' . $kegSem . ' sehingga tidak dapat dipasang pada Semester ' . $periodeSemester . '.',
+                        ];
+                    }
                 }
 
                 $isActive = array_key_exists('is_active', $item) ? ((int) $item['is_active'] ? 1 : 0) : 1;
@@ -1202,18 +1270,31 @@ class SpkKonfigurasiModel extends Model
      */
     public function assignAllKegiatanToPeriode(int $idPeriode): array
     {
-        if ($idPeriode <= 0 || $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->countAllResults() === 0) {
+        $periodeRow = $idPeriode > 0
+            ? $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->get()->getRowArray()
+            : null;
+        if (! $periodeRow) {
             return ['success' => false, 'code' => 422, 'message' => 'Periode / semester penilaian tidak ditemukan.'];
         }
 
-        $allMaster = $this->db->table('kegiatan')
+        $periodeSemester = ucfirst(strtolower(trim((string) ($periodeRow['semester'] ?? ''))));
+        $hasSemTarget    = $this->db->fieldExists('semester_target', 'kegiatan');
+
+        $builder = $this->db->table('kegiatan')
             ->select('id_kegiatan, nama_kegiatan')
-            ->where('is_active', 1)
-            ->get()
-            ->getResultArray();
+            ->where('is_active', 1);
+
+        if ($hasSemTarget && in_array($periodeSemester, ['Ganjil', 'Genap'], true)) {
+            $builder->where('semester_target', $periodeSemester);
+        }
+
+        $allMaster = $builder->get()->getResultArray();
 
         if (empty($allMaster)) {
-            return ['success' => false, 'code' => 422, 'message' => 'Belum ada kegiatan master aktif di katalog.'];
+            $labelSem = in_array($periodeSemester, ['Ganjil', 'Genap'], true)
+                ? ' Semester ' . $periodeSemester
+                : '';
+            return ['success' => false, 'code' => 422, 'message' => 'Belum ada arsip kegiatan' . $labelSem . ' yang tersedia.'];
         }
 
         $now          = date('Y-m-d H:i:s');
@@ -1270,7 +1351,7 @@ class SpkKonfigurasiModel extends Model
             return [
                 'success' => true,
                 'code'    => 200,
-                'message' => "Berhasil menugaskan seluruh kegiatan master ke semester ini ($newCount kegiatan baru ditugaskan, $updatedCount diaktifkan kembali. Total aktif: $totalActive).",
+                'message' => "Berhasil menerapkan seluruh kegiatan Semester {$periodeSemester} ($newCount kegiatan baru dipasang, $updatedCount diaktifkan kembali. Total aktif: $totalActive).",
                 'data'    => [
                     'id_periode'   => $idPeriode,
                     'new_assigned' => $newCount,
@@ -1282,8 +1363,105 @@ class SpkKonfigurasiModel extends Model
         } catch (\Throwable $e) {
             $this->db->transRollback();
 
-            return ['success' => false, 'code' => 500, 'message' => 'Gagal menugaskan seluruh kegiatan: ' . $e->getMessage()];
+            return ['success' => false, 'code' => 500, 'message' => 'Gagal menerapkan seluruh kegiatan: ' . $e->getMessage()];
         }
+    }
+
+    /**
+     * Aksi massal (aktifkan / nonaktifkan / lepas secara bersamaan) pada kegiatan di semester terpilih.
+     *
+     * @param list<int> $relasiIds
+     * @return array{success: bool, code?: int, message: string, data?: array<string, mixed>}
+     */
+    public function bulkUpdatePeriodeKegiatan(int $idPeriode, string $action, array $relasiIds): array
+    {
+        if ($idPeriode <= 0 || $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->countAllResults() === 0) {
+            return ['success' => false, 'code' => 422, 'message' => 'Periode / semester tidak ditemukan.'];
+        }
+
+        $action = strtolower(trim($action));
+        if (! in_array($action, ['activate', 'deactivate', 'remove'], true)) {
+            return ['success' => false, 'code' => 422, 'message' => 'Aksi massal tidak valid.'];
+        }
+
+        $cleanIds = array_values(array_unique(array_filter(array_map('intval', $relasiIds), static fn (int $v): bool => $v > 0)));
+        if (empty($cleanIds)) {
+            return ['success' => false, 'code' => 422, 'message' => 'Pilih minimal satu kegiatan terlebih dahulu.'];
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        if ($action === 'activate' || $action === 'deactivate') {
+            $nextActive = $action === 'activate' ? 1 : 0;
+            $this->db->table('kegiatan_periode')
+                ->where('id_periode', $idPeriode)
+                ->whereIn('id', $cleanIds)
+                ->update([
+                    'is_active'  => $nextActive,
+                    'updated_at' => $now,
+                ]);
+            $affected = $this->db->affectedRows();
+            $label    = $nextActive === 1 ? 'diaktifkan' : 'dinonaktifkan';
+
+            return [
+                'success' => true,
+                'code'    => 200,
+                'message' => count($cleanIds) . " kegiatan terpilih berhasil {$label} pada semester ini.",
+                'data'    => [
+                    'affected' => $affected,
+                    'kegiatan' => $this->getKegiatanByPeriode($idPeriode, false),
+                ],
+            ];
+        }
+
+        // action === 'remove'
+        $removed     = 0;
+        $deactivated = 0;
+        foreach ($cleanIds as $rid) {
+            $row = $this->db->table('kegiatan_periode')
+                ->where('id', $rid)
+                ->where('id_periode', $idPeriode)
+                ->get()
+                ->getRowArray();
+            if (! $row) {
+                continue;
+            }
+            $used = $this->db->table('spk_rekomendasi_detail')
+                ->where('id_periode', $idPeriode)
+                ->where('id_kegiatan', (int) $row['id_kegiatan'])
+                ->countAllResults();
+            if ($used > 0) {
+                $this->db->table('kegiatan_periode')->where('id', $rid)->update([
+                    'is_active'  => 0,
+                    'updated_at' => $now,
+                ]);
+                $deactivated++;
+            } else {
+                $this->db->table('kegiatan_periode')->where('id', $rid)->delete();
+                $removed++;
+            }
+        }
+
+        $parts = [];
+        if ($removed > 0) {
+            $parts[] = "$removed kegiatan dilepaskan dari semester";
+        }
+        if ($deactivated > 0) {
+            $parts[] = "$deactivated kegiatan dinonaktifkan (karena memiliki riwayat SPK)";
+        }
+
+        return [
+            'success' => true,
+            'code'    => 200,
+            'message' => ! empty($parts)
+                ? 'Selesai: ' . implode(', ', $parts) . '.'
+                : 'Tidak ada perubahan pada kegiatan terpilih.',
+            'data'    => [
+                'removed'     => $removed,
+                'deactivated' => $deactivated,
+                'kegiatan'    => $this->getKegiatanByPeriode($idPeriode, false),
+            ],
+        ];
     }
 
     /**

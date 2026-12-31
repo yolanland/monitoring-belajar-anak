@@ -122,16 +122,6 @@ class PenilaianUmumModel extends Model
         if (! $periode) {
             return ['success' => false, 'message' => 'Periode penilaian tidak ditemukan.'];
         }
-        if (! $isUpdate && (int) ($periode['is_active'] ?? 0) !== 1) {
-            return ['success' => false, 'message' => 'Periode penilaian yang dipilih sedang tidak aktif.'];
-        }
-        if ($tanggalNilai < (string) $periode['tanggal_mulai'] || $tanggalNilai > (string) $periode['tanggal_selesai']) {
-            return [
-                'success' => false,
-                'message' => 'Tanggal penilaian (' . $tanggalNilai . ') harus berada dalam rentang periode '
-                    . $periode['nama_periode'] . ' (' . $periode['tanggal_mulai'] . ' s.d. ' . $periode['tanggal_selesai'] . ').',
-            ];
-        }
 
         $dupBuilder = $this->db->table($this->table)
             ->where('id_anak', $idAnak)
@@ -515,13 +505,7 @@ class PenilaianUmumModel extends Model
             }
 
             // Jika periode diubah ke periode berbeda, pastikan periode tujuan aktif.
-            if ($mergedPayload['id_periode'] !== (int) $header['id_periode']) {
-                if ((int) ($validated['data']['periode']['is_active'] ?? 0) !== 1) {
-                    $this->db->transRollback();
-
-                    return ['success' => false, 'message' => 'Periode tujuan yang baru dipilih sedang tidak aktif.'];
-                }
-            }
+            // Periode tujuan sudah diverifikasi ada pada validateAssessmentPayload
 
             // Susun snapshot guru penilai versi sebelumnya (versi 1 oleh id_guru, versi >=2 oleh updated_by_guru).
             $idGuruPrev = ! empty($header['updated_by_guru']) ? (int) $header['updated_by_guru'] : (int) $header['id_guru'];

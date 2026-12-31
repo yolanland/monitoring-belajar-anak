@@ -29,6 +29,7 @@ class KegiatanModel extends Model
         'tujuan_pembelajaran',
         'indikator_dilatih',
         'tingkat_kesulitan',
+        'semester_target',
         'alat_bahan',
         'langkah_pelaksanaan',
         'hasil_diharapkan',
@@ -46,7 +47,8 @@ class KegiatanModel extends Model
         ?int $idAspek = null,
         ?string $tingkatKesulitan = null,
         ?bool $onlyActive = null,
-        ?string $search = null
+        ?string $search = null,
+        ?string $semesterTarget = null
     ): array {
         $builder = $this->db->table($this->table . ' k')
             ->select('k.*, g_crt.nama AS nama_guru_pembuat, g_upd.nama AS nama_guru_pengubah')
@@ -61,6 +63,13 @@ class KegiatanModel extends Model
 
         if ($tingkatKesulitan !== null && in_array(strtolower(trim($tingkatKesulitan)), self::TINGKAT_KESULITAN_VALID, true)) {
             $builder->where('k.tingkat_kesulitan', strtolower(trim($tingkatKesulitan)));
+        }
+
+        if ($semesterTarget !== null && trim($semesterTarget) !== '' && $this->db->fieldExists('semester_target', 'kegiatan')) {
+            $semNorm = ucfirst(strtolower(trim($semesterTarget)));
+            if (in_array($semNorm, ['Ganjil', 'Genap'], true)) {
+                $builder->where('k.semester_target', $semNorm);
+            }
         }
 
         if ($search !== null && trim($search) !== '') {
@@ -93,6 +102,128 @@ class KegiatanModel extends Model
             ->getResultArray();
 
         return $this->hydrateRelations($rows);
+    }
+
+    /**
+     * Memindahkan relasi kegiatan_periode secara otomatis saat Admin mengubah kategori
+     * semester kegiatan (Ganjil <-> Genap) agar langsung muncul di semester tujuannya.
+     */
+    private function syncPeriodeOnSemesterChange(int $idKegiatan, string $newSemester): void
+    {
+        if (! $this->db->tableExists('kegiatan_periode') || ! $this->db->tableExists('periode_penilaian')) {
+            return;
+        }
+
+        $now          = date('Y-m-d H:i:s');
+        $existingRels = $this->db->table('kegiatan_periode kp')
+            ->select('kp.id, kp.id_periode, kp.is_active, p.tahun_ajaran, p.semester')
+            ->join('periode_penilaian p', 'kp.id_periode = p.id_periode', 'inner')
+            ->where('kp.id_kegiatan', $idKegiatan)
+            ->get()
+            ->getResultArray();
+
+        $movedToAny = false;
+
+        foreach ($existingRels as $rel) {
+            $relSem = ucfirst(strtolower(trim((string) ($rel['semester'] ?? ''))));
+            if ($relSem === $newSemester) {
+                $movedToAny = true;
+                continue;
+            }
+
+            $oldPeriodeId = (int) $rel['id_periode'];
+            $relId        = (int) $rel['id'];
+            $tahunAjaran  = (string) ($rel['tahun_ajaran'] ?? '');
+
+            // Cari periode semester tujuan di tahun ajaran yang sama (fallback: periode aktif/terbaru semester tujuan)
+            $targetPeriode = null;
+            if ($tahunAjaran !== '') {
+                $targetPeriode = $this->db->table('periode_penilaian')
+                    ->where('tahun_ajaran', $tahunAjaran)
+                    ->where('semester', $newSemester)
+                    ->orderBy('is_active', 'DESC')
+                    ->orderBy('id_periode', 'DESC')
+                    ->get()
+                    ->getRowArray();
+            }
+            if (! $targetPeriode) {
+                $targetPeriode = $this->db->table('periode_penilaian')
+                    ->where('semester', $newSemester)
+                    ->orderBy('is_active', 'DESC')
+                    ->orderBy('id_periode', 'DESC')
+                    ->get()
+                    ->getRowArray();
+            }
+
+            if ($targetPeriode) {
+                $targetPeriodeId = (int) $targetPeriode['id_periode'];
+                $alreadyInTarget = $this->db->table('kegiatan_periode')
+                    ->where('id_kegiatan', $idKegiatan)
+                    ->where('id_periode', $targetPeriodeId)
+                    ->get()
+                    ->getRowArray();
+
+                if ($alreadyInTarget) {
+                    $this->db->table('kegiatan_periode')
+                        ->where('id', (int) $alreadyInTarget['id'])
+                        ->update([
+                            'is_active'  => (int) ($rel['is_active'] ?? 1),
+                            'updated_at' => $now,
+                        ]);
+                } else {
+                    $this->db->table('kegiatan_periode')->insert([
+                        'id_kegiatan'      => $idKegiatan,
+                        'id_periode'       => $targetPeriodeId,
+                        'is_active'        => (int) ($rel['is_active'] ?? 1),
+                        'catatan_semester' => 'Dipindahkan otomatis ke Semester ' . $newSemester,
+                        'created_by_guru'  => null,
+                        'created_at'       => $now,
+                        'updated_at'       => $now,
+                    ]);
+                }
+                $movedToAny = true;
+            }
+
+            // Bersihkan atau nonaktifkan relasi lama pada semester sebelumnya secara aman
+            $usedInOldPeriod = 0;
+            if ($this->db->tableExists('spk_rekomendasi_detail') && $this->db->tableExists('spk_perhitungan')) {
+                $usedInOldPeriod = (int) $this->db->table('spk_rekomendasi_detail d')
+                    ->join('spk_perhitungan h', 'd.id_perhitungan = h.id_perhitungan', 'inner')
+                    ->where('d.id_kegiatan', $idKegiatan)
+                    ->where('h.id_periode', $oldPeriodeId)
+                    ->countAllResults();
+            }
+
+            if ($usedInOldPeriod > 0) {
+                $this->db->table('kegiatan_periode')
+                    ->where('id', $relId)
+                    ->update(['is_active' => 0, 'updated_at' => $now]);
+            } else {
+                $this->db->table('kegiatan_periode')->where('id', $relId)->delete();
+            }
+        }
+
+        // Jika sebelumnya belum punya relasi periode sama sekali, pasangkan ke periode aktif/terbaru semester tujuan
+        if (! $movedToAny) {
+            $fallbackPeriode = $this->db->table('periode_penilaian')
+                ->where('semester', $newSemester)
+                ->orderBy('is_active', 'DESC')
+                ->orderBy('id_periode', 'DESC')
+                ->get()
+                ->getRowArray();
+
+            if ($fallbackPeriode) {
+                $this->db->table('kegiatan_periode')->insert([
+                    'id_kegiatan'      => $idKegiatan,
+                    'id_periode'       => (int) $fallbackPeriode['id_periode'],
+                    'is_active'        => 1,
+                    'catatan_semester' => 'Dipasangkan otomatis ke Semester ' . $newSemester,
+                    'created_by_guru'  => null,
+                    'created_at'       => $now,
+                    'updated_at'       => $now,
+                ]);
+            }
+        }
     }
 
     /**
@@ -205,6 +336,8 @@ class KegiatanModel extends Model
 
         $fields = $validated['fields'];
         $fields['updated_by_guru'] = null;
+        $oldSemester = ucfirst(strtolower(trim((string) ($existing['semester_target'] ?? 'Ganjil'))));
+        $newSemester = ucfirst(strtolower(trim((string) ($fields['semester_target'] ?? $oldSemester))));
 
         $this->db->transBegin();
         try {
@@ -214,6 +347,13 @@ class KegiatanModel extends Model
             }
             if (array_key_exists('indikator_ids', $payload)) {
                 $this->syncIndikatorRelations($idKegiatan, $validated['indikator_ids']);
+            }
+            if (
+                $this->db->fieldExists('semester_target', $this->table)
+                && in_array($newSemester, ['Ganjil', 'Genap'], true)
+                && $newSemester !== $oldSemester
+            ) {
+                $this->syncPeriodeOnSemesterChange($idKegiatan, $newSemester);
             }
 
             if ($this->db->transStatus() === false) {
@@ -698,6 +838,7 @@ class KegiatanModel extends Model
             $row['id_kegiatan']     = $kid;
             $row['is_active']       = (int) ($row['is_active'] ?? 1);
             $row['aspek']           = $aspekList;
+            $row['aspek_terkait']   = $aspekList;
             $row['aspek_ids']       = array_map(static fn (array $a): int => (int) $a['id_aspek'], $aspekList);
             $row['indikator']       = $indList;
             $row['indikator_ids']   = array_map(static fn (array $i): int => (int) $i['id_indikator'], $indList);
@@ -824,20 +965,26 @@ class KegiatanModel extends Model
             return $trimmed === '' ? null : $trimmed;
         };
 
+        $fields = [
+            'nama_kegiatan'       => $nama,
+            'deskripsi_kegiatan'  => $normalizeNullableText($payload['deskripsi_kegiatan'] ?? null),
+            'tujuan_pembelajaran' => $normalizeNullableText($payload['tujuan_pembelajaran'] ?? null),
+            'indikator_dilatih'   => $normalizeNullableText($payload['indikator_dilatih'] ?? null),
+            'tingkat_kesulitan'   => $tingkat,
+            'alat_bahan'          => $normalizeNullableText($payload['alat_bahan'] ?? null),
+            'langkah_pelaksanaan' => $normalizeNullableText($payload['langkah_pelaksanaan'] ?? null),
+            'hasil_diharapkan'    => $normalizeNullableText($payload['hasil_diharapkan'] ?? null),
+            'is_active'           => array_key_exists('is_active', $payload) ? ((int) $payload['is_active'] ? 1 : 0) : 1,
+        ];
+        if ($this->db->fieldExists('semester_target', 'kegiatan')) {
+            $semRaw = ucfirst(strtolower(trim((string) ($payload['semester_target'] ?? 'Ganjil'))));
+            $fields['semester_target'] = in_array($semRaw, ['Ganjil', 'Genap'], true) ? $semRaw : 'Ganjil';
+        }
+
         return [
-            'success' => true,
-            'message' => 'OK',
-            'fields'  => [
-                'nama_kegiatan'       => $nama,
-                'deskripsi_kegiatan'  => $normalizeNullableText($payload['deskripsi_kegiatan'] ?? null),
-                'tujuan_pembelajaran' => $normalizeNullableText($payload['tujuan_pembelajaran'] ?? null),
-                'indikator_dilatih'   => $normalizeNullableText($payload['indikator_dilatih'] ?? null),
-                'tingkat_kesulitan'   => $tingkat,
-                'alat_bahan'          => $normalizeNullableText($payload['alat_bahan'] ?? null),
-                'langkah_pelaksanaan' => $normalizeNullableText($payload['langkah_pelaksanaan'] ?? null),
-                'hasil_diharapkan'    => $normalizeNullableText($payload['hasil_diharapkan'] ?? null),
-                'is_active'           => array_key_exists('is_active', $payload) ? ((int) $payload['is_active'] ? 1 : 0) : 1,
-            ],
+            'success'       => true,
+            'message'       => 'OK',
+            'fields'        => $fields,
             'aspek_links'   => array_values($aspekMap),
             'indikator_ids' => $selectedIndIds,
         ];

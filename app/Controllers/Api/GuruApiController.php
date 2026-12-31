@@ -83,6 +83,195 @@ class GuruApiController extends BaseController
         return $anak ?: null;
     }
 
+    private function getPeriodeListForGuru(): array
+    {
+        if (! $this->db->tableExists('periode_penilaian')) {
+            return [];
+        }
+
+        return $this->db->table('periode_penilaian')
+            ->select('id_periode, nama_periode, tahun_ajaran, semester, tanggal_mulai, tanggal_selesai, is_active')
+            ->orderBy('is_active', 'DESC')
+            ->orderBy('tanggal_mulai', 'DESC')
+            ->orderBy('id_periode', 'DESC')
+            ->get()
+            ->getResultArray();
+    }
+
+    private function resolveExportPeriodeLabel(?int $idPeriode, int $bulan = 0, int $tahun = 0): string
+    {
+        if ($idPeriode !== null && $idPeriode > 0 && $this->db->tableExists('periode_penilaian')) {
+            $pRow = $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->get()->getRowArray();
+            if ($pRow) {
+                $nama = trim((string) ($pRow['nama_periode'] ?? 'Periode Terpilih'));
+                $ta   = trim((string) ($pRow['tahun_ajaran'] ?? ''));
+                return ($ta !== '' && ! str_contains($nama, $ta)) ? ($nama . ' (' . $ta . ')') : $nama;
+            }
+        }
+        if ($bulan > 0 && $tahun > 0) {
+            $namaBulan = [
+                1 => 'Januari', 2 => 'Februari', 3 => 'Maret', 4 => 'April',
+                5 => 'Mei', 6 => 'Juni', 7 => 'Juli', 8 => 'Agustus',
+                9 => 'September', 10 => 'Oktober', 11 => 'November', 12 => 'Desember',
+            ];
+            return ($namaBulan[$bulan] ?? ('Bulan ' . $bulan)) . ' ' . $tahun;
+        }
+        return 'Semua Periode';
+    }
+
+    /**
+     * Template Excel standar seragam mengikuti desain Penilaian SPK.
+     *
+     * @param list<string> $headers
+     * @param list<string> $bodyRowsHtml
+     */
+    private function renderSpkStyleExcel(
+        string $title,
+        array $anak,
+        string $periodeLabel,
+        string $namaGuru,
+        array $headers,
+        array $bodyRowsHtml,
+        string $emptyText,
+        string $filename
+    ): ResponseInterface {
+        $totalCols = count($headers);
+        $e         = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+            . 'table { border-collapse: collapse; font-family: Arial, sans-serif; font-size: 11pt; }'
+            . 'th, td { border: 1px solid #333; padding: 6px 8px; vertical-align: middle; }'
+            . 'th { background-color: #065f46; color: #ffffff; font-weight: bold; text-align: center; }'
+            . '.meta td { border: none; padding: 3px 6px; }'
+            . '</style></head><body>';
+
+        $html .= '<table border="1" cellpadding="6">';
+        $html .= '<tr><th colspan="' . $totalCols . '" style="font-size:14pt; background:#065f46; color:#ffffff; text-align:center;">'
+            . $e($title) . ' — TKA PAUDQU NURUL YAQIN'
+            . '</th></tr>';
+        $html .= '<tr><td colspan="2"><b>Nama Anak</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($anak['nama_anak'] ?? '-') . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Nomor Induk / NISN</b></td><td colspan="' . ($totalCols - 2) . '">' . $e(($anak['nomor_induk'] ?? '-') . (! empty($anak['nisn']) ? ' / ' . $anak['nisn'] : '')) . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Kelas</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($anak['nama_kelas'] ?? '-') . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Periode</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($periodeLabel) . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Guru Pengampu</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($namaGuru) . '</td></tr>';
+        $html .= '<tr><td colspan="' . $totalCols . '"></td></tr>';
+
+        $html .= '<tr>';
+        foreach ($headers as $h) {
+            $html .= '<th>' . $e($h) . '</th>';
+        }
+        $html .= '</tr>';
+
+        if (empty($bodyRowsHtml)) {
+            $html .= '<tr><td colspan="' . $totalCols . '" align="center">' . $e($emptyText) . '</td></tr>';
+        } else {
+            $html .= implode('', $bodyRowsHtml);
+        }
+
+        $html .= '</table></body></html>';
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'application/vnd.ms-excel; charset=UTF-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Cache-Control', 'max-age=0')
+            ->setBody("\xEF\xBB\xBF" . $html);
+    }
+
+    /**
+     * Template PDF standar seragam mengikuti desain Penilaian SPK.
+     *
+     * @param list<array{label: string, width?: string}> $headers
+     * @param list<string> $bodyRowsHtml
+     */
+    private function renderSpkStylePdf(
+        string $title,
+        string $subtitle,
+        array $anak,
+        string $periodeLabel,
+        string $namaGuru,
+        array $headers,
+        array $bodyRowsHtml,
+        string $emptyText,
+        string $filename
+    ): ResponseInterface {
+        $totalCols = count($headers);
+        $e         = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+            . 'body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1f2937; }'
+            . '.header { text-align: center; border-bottom: 2px solid #065f46; padding-bottom: 8px; margin-bottom: 12px; }'
+            . '.header h2 { margin: 0 0 3px 0; font-size: 14px; color: #065f46; }'
+            . '.header p { margin: 0; font-size: 10px; color: #4b5563; }'
+            . '.info-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }'
+            . '.info-table td { border: none; padding: 3px 4px; font-size: 10px; }'
+            . '.data-table { width: 100%; border-collapse: collapse; }'
+            . '.data-table th, .data-table td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: middle; }'
+            . '.data-table th { background: #065f46; color: #ffffff; font-weight: bold; text-align: center; font-size: 9.5px; }'
+            . '.data-table tr:nth-child(even) td { background: #f8fafc; }'
+            . '.text-center { text-align: center; }'
+            . '.fw-bold { font-weight: bold; }'
+            . '.footer-sign { margin-top: 24px; width: 100%; border-collapse: collapse; }'
+            . '.footer-sign td { border: none; vertical-align: top; }'
+            . '</style></head><body>';
+
+        $html .= '<div class="header">'
+            . '<h2>' . $e($title) . '</h2>'
+            . '<p>' . $e($subtitle) . '</p>'
+            . '</div>';
+
+        $html .= '<table class="info-table">'
+            . '<tr>'
+            . '<td style="width:15%;"><b>Nama Anak</b></td><td style="width:35%;">: ' . $e($anak['nama_anak'] ?? '-') . '</td>'
+            . '<td style="width:15%;"><b>Periode</b></td><td style="width:35%;">: ' . $e($periodeLabel) . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td><b>Kelas</b></td><td>: ' . $e($anak['nama_kelas'] ?? '-') . '</td>'
+            . '<td><b>Tanggal Cetak</b></td><td>: ' . $e(date('d-m-Y')) . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td><b>NIS / NISN</b></td><td>: ' . $e(($anak['nomor_induk'] ?? '-') . (! empty($anak['nisn']) ? ' / ' . $anak['nisn'] : '')) . '</td>'
+            . '<td><b>Guru Pengampu</b></td><td>: ' . $e($namaGuru) . '</td>'
+            . '</tr>'
+            . '</table>';
+
+        $html .= '<table class="data-table"><thead><tr>';
+        foreach ($headers as $h) {
+            $w = ! empty($h['width']) ? ' style="width:' . $e($h['width']) . ';"' : '';
+            $html .= '<th' . $w . '>' . $e($h['label']) . '</th>';
+        }
+        $html .= '</tr></thead><tbody>';
+
+        if (empty($bodyRowsHtml)) {
+            $html .= '<tr><td colspan="' . $totalCols . '" class="text-center">' . $e($emptyText) . '</td></tr>';
+        } else {
+            $html .= implode('', $bodyRowsHtml);
+        }
+
+        $html .= '</tbody></table>';
+
+        $html .= '<table class="footer-sign"><tr>'
+            . '<td style="width:65%;"></td>'
+            . '<td style="width:35%; text-align:center;">'
+            . 'Guru Kelas,<br><br><br><br>'
+            . '<b>' . $e($namaGuru) . '</b>'
+            . '</td>'
+            . '</tr></table>';
+
+        $html .= '</body></html>';
+
+        $dompdf = new Dompdf(['isRemoteEnabled' => true]);
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setBody($dompdf->output());
+    }
+
     /**
      * GET /api/guru/dashboard
      */
@@ -893,18 +1082,22 @@ class GuruApiController extends BaseController
         $sudahHariIni     = ! empty($cekHari);
 
         $data_riwayat = $this->db->query("
-            SELECT pi.*, g.nama AS nama_guru
+            SELECT pi.*, g.nama AS nama_guru, p.nama_periode, p.semester, p.tahun_ajaran AS tahun_ajaran_periode
             FROM penilaian_iqro pi
             LEFT JOIN guru g ON pi.id_guru = g.id_guru
+            LEFT JOIN periode_penilaian p ON pi.id_periode = p.id_periode
             WHERE pi.id_anak = ?
-            ORDER BY pi.tanggal_nilai DESC
+            ORDER BY pi.tanggal_nilai DESC, pi.id_penilaian_iqro DESC
         ", [$id_anak])->getResultArray();
+
+        $periodeList = $this->getPeriodeListForGuru();
 
         $data = [
             'mode'             => 2,
             'id_anak'          => $id_anak,
             'id_kelas'         => $id_kelas,
             'anak'             => $anak,
+            'periode_list'     => $periodeList,
             'tanggal_hari_ini' => $tanggal_hari_ini,
             'today'            => $tanggal_hari_ini,
             'sudahHariIni'     => $sudahHariIni,
@@ -949,12 +1142,30 @@ class GuruApiController extends BaseController
         if ($id_kelas <= 0) {
             $id_kelas = (int) $anak['id_kelas'];
         }
+        if (! $id_periode) {
+            $id_periode = $this->resolvePeriodeIdForDate($tanggal);
+        }
 
-        $cek = $this->db->query('SELECT 1 FROM penilaian_iqro WHERE id_anak = ? AND tanggal_nilai = ?', [$id_anak, $tanggal])->getRowArray();
+        if ($id_periode) {
+            $pRow = $this->db->table('periode_penilaian')->where('id_periode', $id_periode)->get()->getRowArray();
+            if ($pRow && ! empty($pRow['tahun_ajaran'])) {
+                $tahun = (string) $pRow['tahun_ajaran'];
+            }
+            $cek = $this->db->query(
+                'SELECT 1 FROM penilaian_iqro WHERE id_anak = ? AND tanggal_nilai = ? AND id_periode = ?',
+                [$id_anak, $tanggal, $id_periode]
+            )->getRowArray();
+        } else {
+            $cek = $this->db->query(
+                'SELECT 1 FROM penilaian_iqro WHERE id_anak = ? AND tanggal_nilai = ?',
+                [$id_anak, $tanggal]
+            )->getRowArray();
+        }
+
         if ($cek) {
             return $this->response->setStatusCode(400)->setJSON([
                 'status'  => 'error',
-                'message' => 'Nilai IQRO hari ini sudah ada',
+                'message' => 'Nilai IQRO pada tanggal dan periode tersebut sudah ada.',
             ]);
         }
 
@@ -987,12 +1198,13 @@ class GuruApiController extends BaseController
     /**
      * GET /api/guru/penilaian-iqro/export-excel
      */
-    public function exportIqroExcel()
+    public function exportIqroExcel(): ResponseInterface
     {
-        $id_guru = $this->getGuruId();
-        $id_anak = (int) ($this->request->getGet('id_anak') ?? 0);
-        $bulan   = (int) ($this->request->getGet('bulan') ?? date('m'));
-        $tahun   = (int) ($this->request->getGet('tahun') ?? date('Y'));
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
 
         if ($id_anak <= 0) {
             return $this->response->setStatusCode(400)->setBody('ID anak tidak valid');
@@ -1003,76 +1215,64 @@ class GuruApiController extends BaseController
             return $this->response->setStatusCode(403)->setBody('Data tidak valid');
         }
 
-        $res = $this->db->query("
-            SELECT *
-            FROM penilaian_iqro
-            WHERE id_anak = ?
-              AND MONTH(tanggal_nilai) = ?
-              AND YEAR(tanggal_nilai) = ?
-            ORDER BY tanggal_nilai ASC
-        ", [$id_anak, $bulan, $tahun])->getResultArray();
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
 
-        $filename = "Rekap_Penilaian_IQRO_{$bulan}_{$tahun}_" . preg_replace('/\s+/', '_', $anak['nama_anak']) . '.xls';
-        header('Content-Type: application/vnd.ms-excel');
-        header("Content-Disposition: attachment; filename=\"$filename\"");
-        header('Pragma: no-cache');
-        header('Expires: 0');
+        $builder = $this->db->table('penilaian_iqro pi')
+            ->select('pi.*, p.nama_periode')
+            ->join('periode_penilaian p', 'pi.id_periode = p.id_periode', 'left')
+            ->where('pi.id_anak', $id_anak);
 
-        ob_start();
-        ?>
-<table border="1" cellpadding="6">
-    <tr>
-        <th colspan="6" style="font-size:16px;text-align:center;">
-            REKAP PENILAIAN IQRO BULAN <?= $bulan ?>/<?= $tahun ?>
-        </th>
-    </tr>
-    <tr>
-        <td width="15%"><b>Nama Anak</b></td>
-        <td colspan="5"><?= htmlspecialchars($anak['nama_anak']) ?></td>
-    </tr>
-    <tr>
-        <td><b>Kelas</b></td>
-        <td colspan="5"><?= htmlspecialchars($anak['nama_kelas']) ?></td>
-    </tr>
-    <tr>
-        <th width="12%">Tanggal</th>
-        <th width="10%">Jilid</th>
-        <th width="10%">Halaman</th>
-        <th width="10%">Nilai</th>
-        <th width="29%">Deskripsi</th>
-        <th width="29%">Catatan Guru</th>
-    </tr>
-    <?php if (empty($res)): ?>
-        <tr>
-            <td colspan="6" align="center">Tidak ada data penilaian Iqro</td>
-        </tr>
-    <?php else: ?>
-        <?php foreach ($res as $r): ?>
-        <tr>
-            <td><?= date('d-m-Y', strtotime($r['tanggal_nilai'])) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['jilid']) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['halaman']) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['nilai']) ?></td>
-            <td><?= htmlspecialchars((string) $r['deskripsi']) ?></td>
-            <td><?= htmlspecialchars((string) $r['catatan_guru']) ?></td>
-        </tr>
-        <?php endforeach; ?>
-    <?php endif; ?>
-</table>
-        <?php
-        echo ob_get_clean();
-        exit;
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pi.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pi.tanggal_nilai)', $bulan)->where('YEAR(pi.tanggal_nilai)', $tahun);
+        }
+
+        $rows = $builder->orderBy('pi.tanggal_nilai', 'ASC')->orderBy('pi.id_penilaian_iqro', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $bodyRows = [];
+        foreach ($rows as $idx => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td align="center">' . ($idx + 1) . '</td>'
+                . '<td align="center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td align="center">' . $e($r['jilid']) . '</td>'
+                . '<td align="center">' . $e($r['halaman']) . '</td>'
+                . '<td align="center"><b>' . $e($r['nilai']) . '</b></td>'
+                . '<td>' . $e($r['deskripsi'] ?? '-') . '</td>'
+                . '<td>' . $e($r['catatan_guru'] ?? '-') . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_IQRO_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.xls';
+
+        return $this->renderSpkStyleExcel(
+            'REKAP PENILAIAN PEMBELAJARAN IQRO',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            ['No', 'Tanggal', 'Periode', 'Jilid', 'Halaman', 'Nilai', 'Deskripsi', 'Catatan Guru'],
+            $bodyRows,
+            'Belum ada data penilaian IQRO pada periode yang dipilih.',
+            $filename
+        );
     }
 
     /**
      * GET /api/guru/penilaian-iqro/export-pdf
      */
-    public function exportIqroPdf()
+    public function exportIqroPdf(): ResponseInterface
     {
-        $id_guru = $this->getGuruId();
-        $id_anak = (int) ($this->request->getGet('id_anak') ?? 0);
-        $bulan   = (int) ($this->request->getGet('bulan') ?? date('m'));
-        $tahun   = (int) ($this->request->getGet('tahun') ?? date('Y'));
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
 
         if ($id_anak <= 0) {
             return $this->response->setStatusCode(400)->setBody('ID anak tidak valid');
@@ -1083,63 +1283,62 @@ class GuruApiController extends BaseController
             return $this->response->setStatusCode(403)->setBody('Data tidak valid');
         }
 
-        $data = $this->db->query("
-            SELECT *
-            FROM penilaian_iqro
-            WHERE id_anak = ?
-              AND MONTH(tanggal_nilai) = ?
-              AND YEAR(tanggal_nilai) = ?
-            ORDER BY tanggal_nilai ASC
-        ", [$id_anak, $bulan, $tahun])->getResultArray();
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
 
-        $html = "
-<style>
-body { font-family: DejaVu Sans, sans-serif; font-size: 11px; }
-h3 { text-align: center; margin-bottom: 8px; }
-table { width: 100%; border-collapse: collapse; }
-th, td { border: 1px solid #000; padding: 5px; }
-th { background: #eee; text-align: center; }
-</style>
-<h3>REKAP PENILAIAN IQRO BULAN {$bulan}/{$tahun}</h3>
-<p>
-    <b>Nama:</b> {$anak['nama_anak']}<br>
-    <b>Kelas:</b> {$anak['nama_kelas']}
-</p>
-<table>
-<tr>
-    <th width='10%'>Tanggal</th>
-    <th width='8%'>Jilid</th>
-    <th width='8%'>Halaman</th>
-    <th width='10%'>Nilai</th>
-    <th width='32%'>Deskripsi</th>
-    <th width='32%'>Catatan Guru</th>
-</tr>";
+        $builder = $this->db->table('penilaian_iqro pi')
+            ->select('pi.*, p.nama_periode')
+            ->join('periode_penilaian p', 'pi.id_periode = p.id_periode', 'left')
+            ->where('pi.id_anak', $id_anak);
 
-        if (empty($data)) {
-            $html .= "<tr><td colspan='6' align='center'>Tidak ada data penilaian Iqro</td></tr>";
-        } else {
-            foreach ($data as $r) {
-                $html .= "
-        <tr>
-            <td align='center'>" . date('d-m-Y', strtotime($r['tanggal_nilai'])) . "</td>
-            <td align='center'>" . htmlspecialchars((string) $r['jilid']) . "</td>
-            <td align='center'>" . htmlspecialchars((string) $r['halaman']) . "</td>
-            <td align='center'>" . htmlspecialchars((string) $r['nilai']) . "</td>
-            <td>" . nl2br(htmlspecialchars((string) $r['deskripsi'])) . "</td>
-            <td>" . nl2br(htmlspecialchars((string) $r['catatan_guru'])) . "</td>
-        </tr>";
-            }
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pi.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pi.tanggal_nilai)', $bulan)->where('YEAR(pi.tanggal_nilai)', $tahun);
         }
-        $html .= '</table>';
 
-        $dompdf = new Dompdf(['isRemoteEnabled' => true]);
-        $dompdf->loadHtml($html);
-        $dompdf->setPaper('A4', 'landscape');
-        $dompdf->render();
+        $rows = $builder->orderBy('pi.tanggal_nilai', 'ASC')->orderBy('pi.id_penilaian_iqro', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 
-        $filename = "Rekap_Penilaian_IQRO_{$bulan}_{$tahun}_" . preg_replace('/\s+/', '_', $anak['nama_anak']) . '.pdf';
-        $dompdf->stream($filename, ['Attachment' => true]);
-        exit;
+        $bodyRows = [];
+        foreach ($rows as $idx => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td class="text-center">' . ($idx + 1) . '</td>'
+                . '<td class="text-center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td class="text-center">Jilid ' . $e($r['jilid']) . '</td>'
+                . '<td class="text-center">' . $e($r['halaman']) . '</td>'
+                . '<td class="text-center fw-bold">' . $e($r['nilai']) . '</td>'
+                . '<td>' . nl2br($e($r['deskripsi'] ?? '-')) . '</td>'
+                . '<td>' . nl2br($e($r['catatan_guru'] ?? '-')) . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_IQRO_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.pdf';
+
+        return $this->renderSpkStylePdf(
+            'REKAP PENILAIAN PEMBELAJARAN IQRO',
+            'TKA PAUDQU Nurul Yaqin — Evaluasi Kelancaran Membaca IQRO (LANCAR / ULANGI)',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            [
+                ['label' => 'No', 'width' => '28px'],
+                ['label' => 'Tanggal', 'width' => '70px'],
+                ['label' => 'Periode', 'width' => '120px'],
+                ['label' => 'Jilid', 'width' => '55px'],
+                ['label' => 'Halaman', 'width' => '55px'],
+                ['label' => 'Nilai', 'width' => '65px'],
+                ['label' => 'Deskripsi'],
+                ['label' => 'Catatan Guru'],
+            ],
+            $bodyRows,
+            'Belum ada data penilaian IQRO pada periode yang dipilih.',
+            $filename
+        );
     }
 
     /**
@@ -1191,18 +1390,22 @@ th { background: #eee; text-align: center; }
         $sudahHariIni     = ! empty($cekHari);
 
         $data_riwayat = $this->db->query("
-            SELECT pa.*, g.nama AS nama_guru
+            SELECT pa.*, g.nama AS nama_guru, p.nama_periode, p.semester, p.tahun_ajaran AS tahun_ajaran_periode
             FROM penilaian_abacaga pa
             LEFT JOIN guru g ON pa.id_guru = g.id_guru
+            LEFT JOIN periode_penilaian p ON pa.id_periode = p.id_periode
             WHERE pa.id_anak = ?
-            ORDER BY pa.tanggal_nilai DESC
+            ORDER BY pa.tanggal_nilai DESC, pa.id_penilaian_abacaga DESC
         ", [$id_anak])->getResultArray();
+
+        $periodeList = $this->getPeriodeListForGuru();
 
         $data = [
             'mode'             => 2,
             'id_anak'          => $id_anak,
             'id_kelas'         => $id_kelas,
             'anak'             => $anak,
+            'periode_list'     => $periodeList,
             'tanggal_hari_ini' => $tanggal_hari_ini,
             'today'            => $tanggal_hari_ini,
             'sudahHariIni'     => $sudahHariIni,
@@ -1246,12 +1449,26 @@ th { background: #eee; text-align: center; }
         if ($id_kelas <= 0) {
             $id_kelas = (int) $anak['id_kelas'];
         }
+        if (! $id_periode) {
+            $id_periode = $this->resolvePeriodeIdForDate($tanggal);
+        }
 
-        $cek = $this->db->query('SELECT 1 FROM penilaian_abacaga WHERE id_anak = ? AND tanggal_nilai = ?', [$id_anak, $tanggal])->getRowArray();
+        if ($id_periode) {
+            $cek = $this->db->query(
+                'SELECT 1 FROM penilaian_abacaga WHERE id_anak = ? AND tanggal_nilai = ? AND id_periode = ?',
+                [$id_anak, $tanggal, $id_periode]
+            )->getRowArray();
+        } else {
+            $cek = $this->db->query(
+                'SELECT 1 FROM penilaian_abacaga WHERE id_anak = ? AND tanggal_nilai = ?',
+                [$id_anak, $tanggal]
+            )->getRowArray();
+        }
+
         if ($cek) {
             return $this->response->setStatusCode(400)->setJSON([
                 'status'  => 'error',
-                'message' => 'Nilai ABACAGA hari ini sudah diinput',
+                'message' => 'Nilai ABACAGA pada tanggal dan periode tersebut sudah diinput.',
             ]);
         }
 
@@ -1283,12 +1500,13 @@ th { background: #eee; text-align: center; }
     /**
      * GET /api/guru/penilaian-abacaga/export-excel
      */
-    public function exportAbacagaExcel()
+    public function exportAbacagaExcel(): ResponseInterface
     {
-        $id_guru = $this->getGuruId();
-        $id_anak = (int) ($this->request->getGet('id_anak') ?? 0);
-        $bulan   = (int) ($this->request->getGet('bulan') ?? date('m'));
-        $tahun   = (int) ($this->request->getGet('tahun') ?? date('Y'));
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
 
         if ($id_anak <= 0) {
             return $this->response->setStatusCode(400)->setBody('ID anak tidak valid');
@@ -1299,76 +1517,64 @@ th { background: #eee; text-align: center; }
             return $this->response->setStatusCode(403)->setBody('Data tidak valid / bukan kelas Anda');
         }
 
-        $data = $this->db->query("
-            SELECT *
-            FROM penilaian_abacaga
-            WHERE id_anak = ?
-              AND MONTH(tanggal_nilai) = ?
-              AND YEAR(tanggal_nilai) = ?
-            ORDER BY tanggal_nilai ASC
-        ", [$id_anak, $bulan, $tahun])->getResultArray();
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
 
-        $filename = "Rekap_ABACAGA_{$bulan}_{$tahun}_" . preg_replace('/\s+/', '_', $anak['nama_anak']) . '.xls';
-        header('Content-Type: application/vnd.ms-excel');
-        header("Content-Disposition: attachment; filename=\"$filename\"");
-        header('Pragma: no-cache');
-        header('Expires: 0');
+        $builder = $this->db->table('penilaian_abacaga pa')
+            ->select('pa.*, p.nama_periode')
+            ->join('periode_penilaian p', 'pa.id_periode = p.id_periode', 'left')
+            ->where('pa.id_anak', $id_anak);
 
-        ob_start();
-        ?>
-<table border="1" cellpadding="6">
-    <tr>
-        <th colspan="6" style="font-size:16px; text-align:center;">
-            REKAP PENILAIAN ABACAGA BULAN <?= $bulan ?>/<?= $tahun ?>
-        </th>
-    </tr>
-    <tr>
-        <td><strong>Nama</strong></td>
-        <td colspan="5"><?= htmlspecialchars($anak['nama_anak']) ?></td>
-    </tr>
-    <tr>
-        <td><strong>Kelas</strong></td>
-        <td colspan="5"><?= htmlspecialchars($anak['nama_kelas']) ?></td>
-    </tr>
-    <tr>
-        <th width="12%">Tanggal</th>
-        <th width="12%">Jilid</th>
-        <th width="12%">Halaman</th>
-        <th width="12%">Nilai</th>
-        <th width="26%">Deskripsi</th>
-        <th width="26%">Catatan Guru</th>
-    </tr>
-    <?php if (empty($data)): ?>
-        <tr>
-            <td colspan="6" align="center">Tidak ada data penilaian ABACAGA</td>
-        </tr>
-    <?php else: ?>
-        <?php foreach ($data as $r): ?>
-        <tr>
-            <td><?= date('d-m-Y', strtotime($r['tanggal_nilai'])) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['jilid']) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['halaman']) ?></td>
-            <td align="center"><?= htmlspecialchars((string) $r['nilai']) ?></td>
-            <td><?= htmlspecialchars((string) $r['deskripsi']) ?></td>
-            <td><?= htmlspecialchars((string) $r['catatan_guru']) ?></td>
-        </tr>
-        <?php endforeach; ?>
-    <?php endif; ?>
-</table>
-        <?php
-        echo ob_get_clean();
-        exit;
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pa.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pa.tanggal_nilai)', $bulan)->where('YEAR(pa.tanggal_nilai)', $tahun);
+        }
+
+        $rows = $builder->orderBy('pa.tanggal_nilai', 'ASC')->orderBy('pa.id_penilaian_abacaga', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $bodyRows = [];
+        foreach ($rows as $idx => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td align="center">' . ($idx + 1) . '</td>'
+                . '<td align="center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td align="center">' . $e($r['jilid']) . '</td>'
+                . '<td align="center">' . $e($r['halaman']) . '</td>'
+                . '<td align="center"><b>' . $e($r['nilai']) . '</b></td>'
+                . '<td>' . $e($r['deskripsi'] ?? '-') . '</td>'
+                . '<td>' . $e($r['catatan_guru'] ?? '-') . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_ABACAGA_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.xls';
+
+        return $this->renderSpkStyleExcel(
+            'REKAP PENILAIAN MEMBACA ABACAGA',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            ['No', 'Tanggal', 'Periode', 'Jilid', 'Halaman', 'Nilai', 'Deskripsi', 'Catatan Guru'],
+            $bodyRows,
+            'Belum ada data penilaian ABACAGA pada periode yang dipilih.',
+            $filename
+        );
     }
 
     /**
      * GET /api/guru/penilaian-abacaga/export-pdf
      */
-    public function exportAbacagaPdf()
+    public function exportAbacagaPdf(): ResponseInterface
     {
-        $id_guru = $this->getGuruId();
-        $id_anak = (int) ($this->request->getGet('id_anak') ?? 0);
-        $bulan   = (int) ($this->request->getGet('bulan') ?? date('m'));
-        $tahun   = (int) ($this->request->getGet('tahun') ?? date('Y'));
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
 
         if ($id_anak <= 0) {
             return $this->response->setStatusCode(400)->setBody('ID anak tidak valid');
@@ -1379,60 +1585,417 @@ th { background: #eee; text-align: center; }
             return $this->response->setStatusCode(403)->setBody('Data tidak valid');
         }
 
-        $data = $this->db->query("
-            SELECT *
-            FROM penilaian_abacaga
-            WHERE id_anak = ?
-              AND MONTH(tanggal_nilai) = ?
-              AND YEAR(tanggal_nilai) = ?
-            ORDER BY tanggal_nilai ASC
-        ", [$id_anak, $bulan, $tahun])->getResultArray();
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
 
-        $html = "
-<style>
-    body { font-family: DejaVu Sans; font-size: 11px; }
-    table { width: 100%; border-collapse: collapse; }
-    th, td { border: 1px solid #000; padding: 5px; }
-    th { background: #eee; text-align:center; }
-</style>
-<h3 align='center'>REKAP PENILAIAN ABACAGA BULAN $bulan/$tahun</h3>
-<p>
-    <b>Nama:</b> {$anak['nama_anak']}<br>
-    <b>Kelas:</b> {$anak['nama_kelas']}
-</p>
-<table>
-<tr>
-    <th>Tanggal</th>
-    <th>Jilid</th>
-    <th>Halaman</th>
-    <th>Deskripsi</th>
-    <th>Catatan Guru</th>
-</tr>";
+        $builder = $this->db->table('penilaian_abacaga pa')
+            ->select('pa.*, p.nama_periode')
+            ->join('periode_penilaian p', 'pa.id_periode = p.id_periode', 'left')
+            ->where('pa.id_anak', $id_anak);
 
-        if (empty($data)) {
-            $html .= "<tr><td colspan='5' align='center'>Tidak ada penilaian ABACAGA</td></tr>";
-        } else {
-            foreach ($data as $r) {
-                $html .= "
-        <tr>
-            <td align='center'>" . date('d-m-Y', strtotime($r['tanggal_nilai'])) . "</td>
-            <td align='center'>{$r['jilid']}</td>
-            <td align='center'>{$r['halaman']}</td>
-            <td>" . nl2br(htmlspecialchars((string) $r['deskripsi'])) . "</td>
-            <td>" . nl2br(htmlspecialchars((string) $r['catatan_guru'])) . "</td>
-        </tr>";
-            }
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pa.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pa.tanggal_nilai)', $bulan)->where('YEAR(pa.tanggal_nilai)', $tahun);
         }
-        $html .= '</table>';
 
-        $pdf = new Dompdf();
-        $pdf->loadHtml($html);
-        $pdf->setPaper('A4', 'landscape');
-        $pdf->render();
+        $rows = $builder->orderBy('pa.tanggal_nilai', 'ASC')->orderBy('pa.id_penilaian_abacaga', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
 
-        $filename = "Rekap_ABACAGA_{$bulan}_{$tahun}_{$anak['nama_anak']}.pdf";
-        $pdf->stream($filename, ['Attachment' => true]);
-        exit;
+        $bodyRows = [];
+        foreach ($rows as $idx => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td class="text-center">' . ($idx + 1) . '</td>'
+                . '<td class="text-center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td class="text-center">Jilid ' . $e($r['jilid']) . '</td>'
+                . '<td class="text-center">' . $e($r['halaman']) . '</td>'
+                . '<td class="text-center fw-bold">' . $e($r['nilai']) . '</td>'
+                . '<td>' . nl2br($e($r['deskripsi'] ?? '-')) . '</td>'
+                . '<td>' . nl2br($e($r['catatan_guru'] ?? '-')) . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_ABACAGA_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.pdf';
+
+        return $this->renderSpkStylePdf(
+            'REKAP PENILAIAN MEMBACA ABACAGA',
+            'TKA PAUDQU Nurul Yaqin — Evaluasi Kelancaran Membaca ABACAGA (LANCAR / ULANGI)',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            [
+                ['label' => 'No', 'width' => '28px'],
+                ['label' => 'Tanggal', 'width' => '70px'],
+                ['label' => 'Periode', 'width' => '120px'],
+                ['label' => 'Jilid', 'width' => '55px'],
+                ['label' => 'Halaman', 'width' => '55px'],
+                ['label' => 'Nilai', 'width' => '65px'],
+                ['label' => 'Deskripsi'],
+                ['label' => 'Catatan Guru'],
+            ],
+            $bodyRows,
+            'Belum ada data penilaian ABACAGA pada periode yang dipilih.',
+            $filename
+        );
+    }
+
+    // ─── PENILAIAN TAMBAHAN (OPSIONAL, MASUK KE SUMMARY & PENGAYAAN SPK SAW) ───
+
+    private function resolvePeriodeIdForDate(string $tanggal): ?int
+    {
+        $row = $this->db->table('periode_penilaian')
+            ->select('id_periode')
+            ->where('tanggal_mulai <=', $tanggal)
+            ->where('tanggal_selesai >=', $tanggal)
+            ->orderBy('is_active', 'DESC')
+            ->orderBy('id_periode', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        if ($row) {
+            return (int) $row['id_periode'];
+        }
+
+        $active = $this->db->table('periode_penilaian')
+            ->select('id_periode')
+            ->where('is_active', 1)
+            ->orderBy('id_periode', 'DESC')
+            ->limit(1)
+            ->get()
+            ->getRowArray();
+
+        return $active ? (int) $active['id_periode'] : null;
+    }
+
+    /**
+     * GET /api/guru/penilaian-tambahan
+     */
+    public function penilaianTambahan(): ResponseInterface
+    {
+        $id_guru = $this->getGuruId();
+        $id_anak = (int) ($this->request->getGet('id_anak') ?? 0);
+
+        if ($id_anak <= 0) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'ID anak wajib diisi.',
+            ]);
+        }
+
+        $anak = $this->checkStudentAccess($id_anak, $id_guru);
+        if (! $anak) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'status'  => 'error',
+                'message' => 'Anda tidak memiliki akses terhadap anak didik tersebut.',
+            ]);
+        }
+
+        $aspekList = $this->db->table('ref_aspek_perkembangan')
+            ->select('id_aspek, kode_aspek, nama_aspek, urutan')
+            ->where('is_wajib', 1)
+            ->where('is_active', 1)
+            ->orderBy('urutan', 'ASC')
+            ->orderBy('id_aspek', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $periodeList = $this->db->table('periode_penilaian')
+            ->select('id_periode, nama_periode, tahun_ajaran, semester, tanggal_mulai, tanggal_selesai, is_active')
+            ->orderBy('is_active', 'DESC')
+            ->orderBy('tanggal_mulai', 'DESC')
+            ->get()
+            ->getResultArray();
+
+        $riwayat = [];
+        if ($this->db->tableExists('penilaian_tambahan')) {
+            $riwayat = $this->db->table('penilaian_tambahan pt')
+                ->select('pt.*, r.nama_aspek, r.kode_aspek, p.nama_periode, g.nama AS nama_guru')
+                ->join('ref_aspek_perkembangan r', 'pt.id_aspek = r.id_aspek', 'left')
+                ->join('periode_penilaian p', 'pt.id_periode = p.id_periode', 'left')
+                ->join('guru g', 'pt.id_guru = g.id_guru', 'left')
+                ->where('pt.id_anak', $id_anak)
+                ->orderBy('pt.tanggal_nilai', 'DESC')
+                ->orderBy('pt.id_penilaian_tambahan', 'DESC')
+                ->get()
+                ->getResultArray();
+        }
+
+        $data = [
+            'anak'         => $anak,
+            'aspek_list'   => $aspekList,
+            'periode_list' => $periodeList,
+            'data_riwayat' => $riwayat,
+            'riwayat'      => $riwayat,
+        ];
+
+        return $this->response->setStatusCode(200)->setJSON(array_merge([
+            'status' => 'success',
+            'data'   => $data,
+        ], $data));
+    }
+
+    /**
+     * POST /api/guru/penilaian-tambahan
+     */
+    public function storePenilaianTambahan(): ResponseInterface
+    {
+        $id_guru       = $this->getGuruId();
+        $input         = $this->getInput();
+        $id_anak       = (int) ($input['id_anak'] ?? 0);
+        $id_kelas      = (int) ($input['id_kelas'] ?? 0);
+        $id_aspek      = (int) ($input['id_aspek'] ?? 0);
+        $id_periode    = ! empty($input['id_periode']) ? (int) $input['id_periode'] : null;
+        $tanggal       = trim((string) (! empty($input['tanggal_nilai']) ? $input['tanggal_nilai'] : date('Y-m-d')));
+        $namaPenilaian = trim((string) ($input['nama_penilaian'] ?? ''));
+        $rawNilai      = trim((string) ($input['nilai'] ?? ''));
+        $catatan       = trim((string) ($input['catatan_guru'] ?? $input['catatan'] ?? ''));
+
+        $anak = $this->checkStudentAccess($id_anak, $id_guru);
+        if (! $anak) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'status'  => 'error',
+                'message' => 'Akses tidak sah.',
+            ]);
+        }
+
+        if ($namaPenilaian === '' || mb_strlen($namaPenilaian) < 2) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status'  => 'error',
+                'message' => 'Nama penilaian tambahan wajib diisi (misal: Hafalan Surat Pendek, Kedisiplinan, Kemandirian).',
+            ]);
+        }
+
+        if ($id_aspek <= 0) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status'  => 'error',
+                'message' => 'Aspek perkembangan sasaran wajib dipilih.',
+            ]);
+        }
+
+        $aspekExists = $this->db->table('ref_aspek_perkembangan')
+            ->where('id_aspek', $id_aspek)
+            ->where('is_active', 1)
+            ->countAllResults() > 0;
+        if (! $aspekExists) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status'  => 'error',
+                'message' => 'Aspek perkembangan yang dipilih tidak valid.',
+            ]);
+        }
+
+        if (! preg_match('/^[0-9]+$/', $rawNilai) || (int) $rawNilai < 1 || (int) $rawNilai > 100) {
+            return $this->response->setStatusCode(422)->setJSON([
+                'status'  => 'error',
+                'message' => 'Nilai penilaian tambahan wajib berupa bilangan bulat antara 1 sampai 100.',
+            ]);
+        }
+
+        if ($id_kelas <= 0) {
+            $id_kelas = (int) $anak['id_kelas'];
+        }
+        if (! $id_periode) {
+            $id_periode = $this->resolvePeriodeIdForDate($tanggal);
+        }
+
+        $nowSql = date('Y-m-d H:i:s');
+        $this->db->table('penilaian_tambahan')->insert([
+            'id_anak'        => $id_anak,
+            'id_kelas'       => $id_kelas,
+            'id_guru'        => $id_guru,
+            'id_periode'     => $id_periode,
+            'id_aspek'       => $id_aspek,
+            'tanggal_nilai'  => $tanggal,
+            'nama_penilaian' => mb_substr($namaPenilaian, 0, 150),
+            'nilai'          => (int) $rawNilai,
+            'catatan_guru'   => $catatan !== '' ? $catatan : null,
+            'created_at'     => $nowSql,
+            'updated_at'     => $nowSql,
+        ]);
+
+        return $this->response->setStatusCode(201)->setJSON([
+            'status'                => 'success',
+            'message'               => 'Penilaian tambahan berhasil disimpan.',
+            'id_penilaian_tambahan' => (int) $this->db->insertID(),
+        ]);
+    }
+
+    /**
+     * DELETE /api/guru/penilaian-tambahan/(:num)
+     */
+    public function deletePenilaianTambahan($id = null): ResponseInterface
+    {
+        $id_guru = $this->getGuruId();
+        $idRow   = (int) $id;
+        if ($idRow <= 0) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'ID penilaian tambahan tidak valid.',
+            ]);
+        }
+
+        $row = $this->db->table('penilaian_tambahan')->where('id_penilaian_tambahan', $idRow)->get()->getRowArray();
+        if (! $row) {
+            return $this->response->setStatusCode(404)->setJSON([
+                'status'  => 'error',
+                'message' => 'Data penilaian tambahan tidak ditemukan.',
+            ]);
+        }
+
+        if (! $this->checkStudentAccess((int) $row['id_anak'], $id_guru)) {
+            return $this->response->setStatusCode(403)->setJSON([
+                'status'  => 'error',
+                'message' => 'Anda tidak memiliki akses menghapus penilaian anak di luar kelas Anda.',
+            ]);
+        }
+
+        $this->db->table('penilaian_tambahan')->where('id_penilaian_tambahan', $idRow)->delete();
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'status'  => 'success',
+            'message' => 'Penilaian tambahan berhasil dihapus.',
+        ]);
+    }
+
+    /**
+     * GET /api/guru/penilaian-tambahan/export-excel
+     */
+    public function exportTambahanExcel(): ResponseInterface
+    {
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
+
+        $anak = $this->checkStudentAccess($id_anak, $id_guru);
+        if (! $anak) {
+            return $this->response->setStatusCode(403)->setBody('Data tidak valid');
+        }
+
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
+
+        $builder = $this->db->table('penilaian_tambahan pt')
+            ->select('pt.*, r.nama_aspek, p.nama_periode')
+            ->join('ref_aspek_perkembangan r', 'pt.id_aspek = r.id_aspek', 'left')
+            ->join('periode_penilaian p', 'pt.id_periode = p.id_periode', 'left')
+            ->where('pt.id_anak', $id_anak);
+
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pt.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pt.tanggal_nilai)', $bulan)->where('YEAR(pt.tanggal_nilai)', $tahun);
+        }
+
+        $rows = $builder->orderBy('pt.tanggal_nilai', 'ASC')->orderBy('pt.id_penilaian_tambahan', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $bodyRows = [];
+        foreach ($rows as $i => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td align="center">' . ($i + 1) . '</td>'
+                . '<td align="center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td>' . $e($r['nama_penilaian']) . '</td>'
+                . '<td>' . $e($r['nama_aspek'] ?? '-') . '</td>'
+                . '<td align="center"><b>' . (int) $r['nilai'] . '</b></td>'
+                . '<td>' . $e($r['catatan_guru'] ?? '-') . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_Tambahan_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.xls';
+
+        return $this->renderSpkStyleExcel(
+            'REKAP PENILAIAN TAMBAHAN ANAK',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            ['No', 'Tanggal', 'Periode', 'Nama Penilaian', 'Aspek Perkembangan', 'Nilai (1–100)', 'Catatan Guru'],
+            $bodyRows,
+            'Belum ada data penilaian tambahan pada periode yang dipilih.',
+            $filename
+        );
+    }
+
+    /**
+     * GET /api/guru/penilaian-tambahan/export-pdf
+     */
+    public function exportTambahanPdf(): ResponseInterface
+    {
+        $id_guru    = $this->getGuruId();
+        $id_anak    = (int) ($this->request->getGet('id_anak') ?? 0);
+        $id_periode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+        $bulan      = (int) ($this->request->getGet('bulan') ?? 0);
+        $tahun      = (int) ($this->request->getGet('tahun') ?? 0);
+
+        $anak = $this->checkStudentAccess($id_anak, $id_guru);
+        if (! $anak) {
+            return $this->response->setStatusCode(403)->setBody('Data tidak valid');
+        }
+
+        $guru     = $this->getCurrentGuru();
+        $namaGuru = (string) ($guru['nama'] ?? 'Guru Kelas');
+
+        $builder = $this->db->table('penilaian_tambahan pt')
+            ->select('pt.*, r.nama_aspek, p.nama_periode')
+            ->join('ref_aspek_perkembangan r', 'pt.id_aspek = r.id_aspek', 'left')
+            ->join('periode_penilaian p', 'pt.id_periode = p.id_periode', 'left')
+            ->where('pt.id_anak', $id_anak);
+
+        if ($id_periode !== null && $id_periode > 0) {
+            $builder->where('pt.id_periode', $id_periode);
+        } elseif ($bulan > 0 && $tahun > 0) {
+            $builder->where('MONTH(pt.tanggal_nilai)', $bulan)->where('YEAR(pt.tanggal_nilai)', $tahun);
+        }
+
+        $rows = $builder->orderBy('pt.tanggal_nilai', 'ASC')->orderBy('pt.id_penilaian_tambahan', 'ASC')->get()->getResultArray();
+        $e    = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $bodyRows = [];
+        foreach ($rows as $i => $r) {
+            $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+            $bodyRows[] = '<tr>'
+                . '<td class="text-center">' . ($i + 1) . '</td>'
+                . '<td class="text-center">' . $e($tgl) . '</td>'
+                . '<td>' . $e($r['nama_periode'] ?? '-') . '</td>'
+                . '<td>' . $e($r['nama_penilaian']) . '</td>'
+                . '<td>' . $e($r['nama_aspek'] ?? '-') . '</td>'
+                . '<td class="text-center fw-bold">' . (int) $r['nilai'] . '</td>'
+                . '<td>' . nl2br($e($r['catatan_guru'] ?? '-')) . '</td>'
+                . '</tr>';
+        }
+
+        $periodeLabel = $this->resolveExportPeriodeLabel($id_periode, $bulan, $tahun);
+        $safeNama     = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename     = 'Rekap_Penilaian_Tambahan_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.pdf';
+
+        return $this->renderSpkStylePdf(
+            'REKAP PENILAIAN TAMBAHAN ANAK',
+            'TKA PAUDQU Nurul Yaqin — Skala Skor Penilaian 1–100',
+            $anak,
+            $periodeLabel,
+            $namaGuru,
+            [
+                ['label' => 'No', 'width' => '28px'],
+                ['label' => 'Tanggal', 'width' => '70px'],
+                ['label' => 'Periode', 'width' => '120px'],
+                ['label' => 'Nama Penilaian', 'width' => '160px'],
+                ['label' => 'Aspek Perkembangan', 'width' => '120px'],
+                ['label' => 'Nilai (1–100)', 'width' => '68px'],
+                ['label' => 'Catatan Guru'],
+            ],
+            $bodyRows,
+            'Belum ada data penilaian tambahan pada periode yang dipilih.',
+            $filename
+        );
     }
 
     // ─── LAPORAN GURU ────────────────────────────────────────────────────────

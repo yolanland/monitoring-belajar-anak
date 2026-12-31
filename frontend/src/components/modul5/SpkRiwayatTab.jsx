@@ -12,11 +12,14 @@ import {
 export default function SpkRiwayatTab({
   periodeList = [],
   kelasList = [],
+  anakList = [],
   initialPeriodeId = '',
   initialKelasId = '',
   initialAnakId = '',
+  apiPrefix = '/guru/modul5',
   onOpenDetailModal,
 }) {
+  const isAdminMode = apiPrefix.startsWith('/admin');
   const [filterPeriode, setFilterPeriode] = useState(initialPeriodeId ? String(initialPeriodeId) : '');
   const [filterKelas, setFilterKelas] = useState(initialKelasId ? String(initialKelasId) : '');
   const [filterAnak, setFilterAnak] = useState(initialAnakId ? String(initialAnakId) : '');
@@ -52,22 +55,31 @@ export default function SpkRiwayatTab({
       if (filterStatus) params.status_perhitungan = filterStatus;
       if (onlyLatest) params.only_latest = 1;
 
-      const res = await api.get('/guru/modul5/riwayat', params);
+      const res = await api.get(`${apiPrefix}/riwayat`, params);
       setRiwayat(res.riwayat || []);
     } catch (err) {
       setError(err.message || 'Gagal memuat riwayat perhitungan SPK SAW.');
     } finally {
       setLoading(false);
     }
-  }, [filterPeriode, filterKelas, filterAnak, filterStatus, onlyLatest]);
+  }, [apiPrefix, filterPeriode, filterKelas, filterAnak, filterStatus, onlyLatest]);
 
   useEffect(() => {
     loadRiwayat();
   }, [loadRiwayat]);
 
-  // Kumpulan anak unik dari riwayat yang termuat agar dropdown filter dan perbandingan sinkron
+  // Kumpulan anak unik dari daftar anak kelas diampu + riwayat yang termuat agar dropdown tidak menyusut saat 1 anak dipilih
   const anakOptionsFromHistory = useMemo(() => {
     const map = new Map();
+    anakList.forEach((a) => {
+      const key = String(a.id_anak);
+      map.set(key, {
+        id_anak: key,
+        nama: a.nama_anak,
+        kelas: a.nama_kelas || '-',
+        count: 0,
+      });
+    });
     riwayat.forEach((r) => {
       const key = String(r.id_anak);
       if (!map.has(key)) {
@@ -81,7 +93,7 @@ export default function SpkRiwayatTab({
       map.get(key).count += 1;
     });
     return Array.from(map.values()).sort((a, b) => a.nama.localeCompare(b.nama, 'id'));
-  }, [riwayat]);
+  }, [anakList, riwayat]);
 
   const runsForCompareAnak = useMemo(() => {
     if (!compareAnakId) return [];
@@ -110,8 +122,8 @@ export default function SpkRiwayatTab({
     setCompareError('');
     try {
       const [resOld, resNew] = await Promise.all([
-        api.get(`/guru/modul5/perhitungan/${runOldId}`),
-        api.get(`/guru/modul5/perhitungan/${runNewId}`),
+        api.get(`${apiPrefix}/perhitungan/${runOldId}`),
+        api.get(`${apiPrefix}/perhitungan/${runNewId}`),
       ]);
       setCompareResult({
         oldRun: resOld.perhitungan,
@@ -126,7 +138,7 @@ export default function SpkRiwayatTab({
 
   const handleViewDetail = async (idPerhitungan) => {
     try {
-      const res = await api.get(`/guru/modul5/perhitungan/${idPerhitungan}`);
+      const res = await api.get(`${apiPrefix}/perhitungan/${idPerhitungan}`);
       if (onOpenDetailModal && res.perhitungan) {
         onOpenDetailModal(res.perhitungan, null);
       }
@@ -148,16 +160,16 @@ export default function SpkRiwayatTab({
       <div className="theme-card">
         <div className="theme-card-header">
           <div className="theme-card-title">
-            <i className="fas fa-history" /> Riwayat Perhitungan & Snapshot Rekomendasi SAW
+            <i className="fas fa-history" /> Riwayat Perhitungan & Perbandingan Rekomendasi SAW
           </div>
           <span className="badge-theme badge-blue">
-            <i className="fas fa-database" /> Tersimpan Kronologis & Terjaga
+            <i className="fas fa-database" /> Tersimpan Kronologis
           </span>
         </div>
 
         <p className="text-muted small mb-3">
-          Setiap perhitungan SAW (baik otomatis saat penilaian Modul 3 disimpan/direvisi maupun manual oleh Guru)
-          disimpan sebagai snapshot lengkap tanpa menghapus atau menimpa riwayat sebelumnya.
+          Setiap perhitungan SAW (baik otomatis saat penilaian 7 aspek disimpan/direvisi maupun manual oleh Guru)
+          disimpan sebagai arsip riwayat lengkap tanpa menimpa hasil sebelumnya.
         </p>
 
         {/* FILTER RIWAYAT */}
@@ -178,13 +190,15 @@ export default function SpkRiwayatTab({
             </select>
           </div>
           <div className="col-md-3">
-            <label className="form-label fw-semibold small text-muted mb-1">Kelas Diampu</label>
+            <label className="form-label fw-semibold small text-muted mb-1">
+              {isAdminMode ? 'Kelas' : 'Kelas Diampu'}
+            </label>
             <select
               className="form-select-theme"
               value={filterKelas}
               onChange={(e) => setFilterKelas(e.target.value)}
             >
-              <option value="">Semua Kelas Anda</option>
+              <option value="">{isAdminMode ? 'Semua Kelas' : 'Semua Kelas Anda'}</option>
               {kelasList.map((k) => (
                 <option key={k.id_kelas} value={k.id_kelas}>
                   {k.nama_kelas}
@@ -235,21 +249,18 @@ export default function SpkRiwayatTab({
             <button type="button" className="btn-theme btn-theme-outline btn-sm-action" onClick={resetFilters}>
               <i className="fas fa-eraser" /> Reset Filter
             </button>
-            <button type="button" className="btn-theme btn-theme-outline btn-sm-action" onClick={loadRiwayat}>
-              <i className="fas fa-sync-alt" /> Muat Ulang
-            </button>
           </div>
         </div>
 
         <AlertMessage message={error ? { type: 'error', text: error } : null} onClose={() => setError('')} />
 
         {loading ? (
-          <LoadingState message="Memuat riwayat perhitungan SAW..." />
+          <LoadingState label="Memuat riwayat perhitungan SAW..." />
         ) : riwayat.length === 0 ? (
           <EmptyState
-            icon="fas fa-history"
+            icon="fa-history"
             title="Belum ada riwayat perhitungan SAW"
-            description="Riwayat perhitungan akan tercatat di sini setelah rekomendasi SAW dihitung dari Dashboard SPK Guru."
+            desc="Riwayat perhitungan akan tercatat di sini setelah rekomendasi SAW dihitung dari Dashboard SPK Guru."
           />
         ) : (
           <div className="theme-table-wrapper">

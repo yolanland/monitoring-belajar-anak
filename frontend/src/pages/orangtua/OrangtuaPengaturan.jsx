@@ -10,9 +10,8 @@ export default function OrangtuaPengaturan() {
     nama_panggilan: user?.nama_panggilan || '',
     username: user?.username || '',
     nama_kelas: user?.nama_kelas || '',
-    nomor_induk: user?.nomor_induk || '',
-    jenis_kelamin: user?.jenis_kelamin || '',
     nama_ortu: '',
+    no_hp: user?.no_hp || '',
     foto: user?.foto || '',
     foto_url: user?.foto_url || '',
   });
@@ -37,9 +36,8 @@ export default function OrangtuaPengaturan() {
           nama_panggilan: a.nama_panggilan || '',
           username: a.username || '',
           nama_kelas: a.nama_kelas || '',
-          nomor_induk: a.nomor_induk || '',
-          jenis_kelamin: a.jenis_kelamin || '',
           nama_ortu: ortu.nama_ortu || a.nama_ortu || '',
+          no_hp: ortu.no_hp || a.no_hp || '',
           foto: a.foto || '',
           foto_url: a.foto_url || '',
         });
@@ -98,6 +96,7 @@ export default function OrangtuaPengaturan() {
         username: anakData.username,
         nama: anakData.nama_anak,
         nama_panggilan: anakData.nama_panggilan,
+        no_hp: anakData.no_hp,
       });
       setMessage({
         type: 'success',
@@ -298,9 +297,23 @@ export default function OrangtuaPengaturan() {
                         }
                         required
                       />
-                      <small className="text-muted d-block mt-1">Username akun untuk masuk ke sistem</small>
                     </div>
                     <div className="col-md-6">
+                      <label htmlFor="noHpOrtu" className="form-label-theme">
+                        Nomor Telepon / HP
+                      </label>
+                      <input
+                        type="tel"
+                        id="noHpOrtu"
+                        className="form-control-theme"
+                        placeholder="Contoh: 081234567890"
+                        value={anakData.no_hp}
+                        onChange={(e) =>
+                          setAnakData({ ...anakData, no_hp: e.target.value })
+                        }
+                      />
+                    </div>
+                    <div className="col-12">
                       <label className="form-label-theme">Orang Tua / Wali Terdaftar</label>
                       <input
                         type="text"

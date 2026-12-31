@@ -12,6 +12,7 @@ export default function AdminDashboard() {
     jumlahAnak: 0,
     jumlahKelas: 0,
     jumlahKegiatan: 0,
+    pendingPasswordResets: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -29,6 +30,8 @@ export default function AdminDashboard() {
           jumlahAnak: res.jumlahAnak ?? res.data?.jumlahAnak ?? 0,
           jumlahKelas: res.jumlahKelas ?? res.data?.jumlahKelas ?? 0,
           jumlahKegiatan: res.jumlahKegiatan ?? res.data?.jumlahKegiatan ?? 0,
+          pendingPasswordResets:
+            res.pendingPasswordResets ?? res.data?.pendingPasswordResets ?? 0,
         });
       })
       .catch((err) => {
@@ -91,19 +94,9 @@ export default function AdminDashboard() {
         <div>
           <h2>Selamat Datang, {user?.nama || 'Administrator'}! 👋</h2>
           <p>
-            Kelola data master guru, orang tua, anak didik, kelas, dan bank
-            kegiatan pembelajaran tiap tahun ajaran PAUDQU Nurul Yaqin.
+            Kelola data guru, orang tua, anak didik, kelas, dan kegiatan
+            pembelajaran TKA PAUDQU Nurul Yaqin.
           </p>
-        </div>
-        <div className="d-flex gap-2 flex-wrap">
-          <Link to="/admin/kegiatan" className="btn-theme btn-theme-orange">
-            <i className="fas fa-puzzle-piece" />
-            <span>Bank Kegiatan</span>
-          </Link>
-          <Link to="/admin/anak" className="btn-theme btn-theme-outline">
-            <i className="fas fa-child" />
-            <span>Data Anak ({stats.jumlahAnak})</span>
-          </Link>
         </div>
       </div>
 
@@ -111,6 +104,27 @@ export default function AdminDashboard() {
         <div className="alert alert-danger d-flex align-items-center gap-2">
           <i className="fas fa-exclamation-triangle" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {!loading && stats.pendingPasswordResets > 0 && (
+        <div
+          className="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-4"
+          role="alert"
+        >
+          <div className="d-flex align-items-center gap-2">
+            <i className="fas fa-key text-warning fs-5" />
+            <span>
+              Ada <strong>{stats.pendingPasswordResets}</strong> permintaan reset password dari Guru
+              atau Orang Tua yang menunggu verifikasi Admin.
+            </span>
+          </div>
+          <Link
+            to="/admin/pengaturan?tab=reset-password"
+            className="btn btn-sm btn-warning fw-semibold"
+          >
+            <i className="fas fa-arrow-right me-1" /> Tinjau Sekarang
+          </Link>
         </div>
       )}
 
@@ -147,55 +161,6 @@ export default function AdminDashboard() {
           ))}
         </div>
       )}
-
-      <div className="theme-card">
-        <div className="theme-card-header">
-          <h3 className="theme-card-title">
-            <i className="fas fa-compass" />
-            <span>Akses Cepat Manajemen Data Master</span>
-          </h3>
-        </div>
-        <div className="info-grid-cards">
-          <Link to="/admin/guru" className="info-box-item">
-            <div className="info-box-label">Manajemen Pengajar</div>
-            <div className="info-box-value">
-              <i className="fas fa-chalkboard-teacher me-2 text-success" />
-              Data Guru & Wali Kelas
-            </div>
-          </Link>
-          <Link to="/admin/orangtua" className="info-box-item orange">
-            <div className="info-box-label">Manajemen Wali Murid</div>
-            <div className="info-box-value">
-              <i className="fas fa-user-friends me-2" style={{ color: '#ea580c' }} />
-              Data Orang Tua Siswa
-            </div>
-          </Link>
-          <Link to="/admin/anak" className="info-box-item">
-            <div className="info-box-label">Manajemen Siswa</div>
-            <div className="info-box-value">
-              <i className="fas fa-child me-2 text-success" />
-              Data Anak & Akun Login
-            </div>
-          </Link>
-          <Link to="/admin/kelas" className="info-box-item orange">
-            <div className="info-box-label">Akademik & Rombel</div>
-            <div className="info-box-value">
-              <i
-                className="fas fa-school me-2"
-                style={{ color: '#ea580c' }}
-              />
-              Data Kelas & Wali
-            </div>
-          </Link>
-          <Link to="/admin/kegiatan" className="info-box-item">
-            <div className="info-box-label">Bank Pembelajaran</div>
-            <div className="info-box-value">
-              <i className="fas fa-puzzle-piece me-2 text-success" />
-              Kelola Kegiatan & Semester
-            </div>
-          </Link>
-        </div>
-      </div>
     </Layout>
   );
 }

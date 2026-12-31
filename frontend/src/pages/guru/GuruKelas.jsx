@@ -1,5 +1,4 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Link } from 'react-router-dom';
 import Layout from '../../components/Layout';
 import api, { getFotoUrl } from '../../services/api';
 
@@ -86,13 +85,9 @@ export default function GuruKelas() {
             <span>Daftar Anak Didik di Kelas Saya</span>
           </h1>
           <p className="page-header-desc">
-            Informasi lengkap data anak didik pada rombel/kelas yang Anda ampu (mode baca / read-only).
+            Daftar data anak didik pada kelas yang Anda ampu. Perubahan data siswa dikelola oleh Admin.
           </p>
         </div>
-        <Link to="/guru/penilaian" className="btn-theme btn-theme-orange">
-          <i className="fas fa-clipboard-check" />
-          <span>Ke Menu Penilaian Anak</span>
-        </Link>
       </div>
 
       {error && (
@@ -123,21 +118,21 @@ export default function GuruKelas() {
           className={`btn-theme ${filterStatus === 'aktif' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('aktif')}
         >
-          <i className="fas fa-check-circle text-success" /> Siswa Aktif ({statusSummary.aktif})
+          <i className={`fas fa-check-circle ${filterStatus === 'aktif' ? '' : 'text-success'}`} /> Siswa Aktif ({statusSummary.aktif})
         </button>
         <button
           type="button"
           className={`btn-theme ${filterStatus === 'lulus' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('lulus')}
         >
-          <i className="fas fa-graduation-cap text-primary" /> Siswa Lulus ({statusSummary.lulus})
+          <i className={`fas fa-graduation-cap ${filterStatus === 'lulus' ? '' : 'text-primary'}`} /> Siswa Lulus ({statusSummary.lulus})
         </button>
         <button
           type="button"
           className={`btn-theme ${filterStatus === 'keluar' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('keluar')}
         >
-          <i className="fas fa-sign-out-alt text-muted" /> Pindah/Keluar ({statusSummary.keluar})
+          <i className={`fas fa-sign-out-alt ${filterStatus === 'keluar' ? '' : 'text-muted'}`} /> Pindah/Keluar ({statusSummary.keluar})
         </button>
       </div>
 
@@ -216,10 +211,6 @@ export default function GuruKelas() {
                   <th style={{ width: '60px' }}>Foto</th>
                   <th>Nama Anak</th>
                   <th>Jenis Kelamin</th>
-                  <th>NIK</th>
-                  <th>NISN</th>
-                  <th>TTL</th>
-                  <th>Username</th>
                   <th>Kelas</th>
                   <th>Orang Tua</th>
                   <th className="text-center">Status</th>
@@ -262,21 +253,6 @@ export default function GuruKelas() {
                       >
                         {a.jenis_kelamin || '-'}
                       </span>
-                    </td>
-                    <td className="fw-semibold">{a.nomor_induk}</td>
-                    <td>{a.nisn || <span className="text-muted fst-italic">-</span>}</td>
-                    <td>
-                      {a.tempat_lahir || a.tanggal_lahir ? (
-                        <small>
-                          {a.tempat_lahir ? `${a.tempat_lahir}, ` : ''}
-                          {a.tanggal_lahir || ''}
-                        </small>
-                      ) : (
-                        <span className="text-muted fst-italic">-</span>
-                      )}
-                    </td>
-                    <td>
-                      <code>{a.username}</code>
                     </td>
                     <td className="fw-semibold">
                       <span className="badge-theme badge-dark-green">

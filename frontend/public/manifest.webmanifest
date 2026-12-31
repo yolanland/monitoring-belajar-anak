@@ -1,0 +1,22 @@
+{
+  "name": "Monitoring Anak TKA PAUDQU Nurul Yaqin",
+  "short_name": "PAUDQU App",
+  "description": "Sistem Informasi Monitoring Perkembangan Anak & SPK Rekomendasi Kegiatan Pembelajaran",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ecfdf5",
+  "theme_color": "#065f46",
+  "icons": [
+    {
+      "src": "./apple-touch-icon.png",
+      "sizes": "180x180",
+      "type": "image/png"
+    },
+    {
+      "src": "./favicon.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    }
+  ]
+}

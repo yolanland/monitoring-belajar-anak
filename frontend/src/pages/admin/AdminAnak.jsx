@@ -1,14 +1,99 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../../components/Layout';
 import api, { getFotoUrl } from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
+
+function findKelasByLetter(kelasList, letter) {
+  const target = String(letter).toUpperCase();
+  return (
+    kelasList.find((k) => new RegExp(`\\b${target}\\b`, 'i').test(String(k.nama_kelas || ''))) ||
+    kelasList.find((k) => String(k.nama_kelas || '').toUpperCase().includes(target)) ||
+    null
+  );
+}
+
+function computeNextAcademicYear(currentTa) {
+  const m = String(currentTa || '').match(/^(\d{4})\s*\/\s*(\d{4})$/);
+  if (m) {
+    return `${Number(m[1]) + 1}/${Number(m[2]) + 1}`;
+  }
+  const y = new Date().getFullYear();
+  return `${y + 1}/${y + 2}`;
+}
+
+function computeAgeInfo(tanggalLahirStr, kelasList) {
+  if (!tanggalLahirStr) return null;
+  const dob = new Date(`${tanggalLahirStr}T00:00:00`);
+  if (Number.isNaN(dob.getTime())) return null;
+
+  const now = new Date();
+  let years = now.getFullYear() - dob.getFullYear();
+  let months = now.getMonth() - dob.getMonth();
+  if (now.getDate() < dob.getDate()) {
+    months -= 1;
+  }
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) return null;
+
+  const ageLabel = months > 0 ? `${years} tahun ${months} bulan` : `${years} tahun`;
+
+  // Aturan TKA PAUDQU Nurul Yaqin:
+  // Kelas A: umur 4 sampai <5 tahun | Kelas B: umur 5 sampai 6 tahun
+  if (years === 4) {
+    const kelasA = findKelasByLetter(kelasList, 'A');
+    return {
+      years,
+      months,
+      ageLabel,
+      suggestedLetter: 'A',
+      suggestedKelas: kelasA,
+      hint: `Umur ${ageLabel} → disarankan masuk Kelas A (usia 4–5 tahun).`,
+    };
+  }
+  if (years === 5 || (years === 6 && months === 0)) {
+    const kelasB = findKelasByLetter(kelasList, 'B');
+    return {
+      years,
+      months,
+      ageLabel,
+      suggestedLetter: 'B',
+      suggestedKelas: kelasB,
+      hint: `Umur ${ageLabel} → disarankan masuk Kelas B (usia 5–6 tahun).`,
+    };
+  }
+  if (years >= 6) {
+    const kelasB = findKelasByLetter(kelasList, 'B');
+    return {
+      years,
+      months,
+      ageLabel,
+      suggestedLetter: 'B',
+      suggestedKelas: kelasB,
+      hint: `Umur ${ageLabel} → disarankan Kelas B (sesuaikan bila ada kebijakan khusus).`,
+    };
+  }
+  return {
+    years,
+    months,
+    ageLabel,
+    suggestedLetter: null,
+    suggestedKelas: null,
+    hint: `Umur ${ageLabel} (di bawah 4 tahun) — silakan pilih kelas sesuai kebijakan sekolah.`,
+  };
+}
 
 export default function AdminAnak() {
   const [anakList, setAnakList] = useState([]);
   const [kelasList, setKelasList] = useState([]);
   const [ortuList, setOrtuList] = useState([]);
+  const [tahunAjaranList, setTahunAjaranList] = useState([]);
   const [cari, setCari] = useState('');
   const [filterKelas, setFilterKelas] = useState('');
   const [filterStatus, setFilterStatus] = useState(''); // '' (Semua) | 'aktif' | 'lulus' | 'keluar'
+  const [filterTahunAjaran, setFilterTahunAjaran] = useState('');
   const [statusSummary, setStatusSummary] = useState({ total: 0, aktif: 0, lulus: 0, keluar: 0 });
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -21,6 +106,8 @@ export default function AdminAnak() {
     nama_panggilan: '',
     jenis_kelamin: 'Laki-laki',
     status: 'aktif',
+    tahun_ajaran_masuk: '2026/2027',
+    program_tk: '1_tahun',
     nomor_induk: '',
     nisn: '',
     tempat_lahir: '',
@@ -38,17 +125,28 @@ export default function AdminAnak() {
   const [profileModal, setProfileModal] = useState(null);
   const [loadingProfile, setLoadingProfile] = useState(false);
 
-  const fetchAnak = useCallback(async (searchQuery = '', kelasFilter = '', statusFilter = '') => {
+  // Modal Lanjut Tahun Ajaran Kedua (untuk Program 2 Tahun: A -> B, B -> tetap B)
+  const [promoteModal, setPromoteModal] = useState(null);
+  const [promoting, setPromoting] = useState(false);
+
+  const ageInfo = useMemo(
+    () => computeAgeInfo(formData.tanggal_lahir, kelasList),
+    [formData.tanggal_lahir, kelasList]
+  );
+
+  const fetchAnak = useCallback(async (searchQuery = '', kelasFilter = '', statusFilter = '', tahunFilter = '') => {
     setLoading(true);
     try {
       const params = {};
       if (searchQuery) params.cari = searchQuery;
       if (kelasFilter) params.id_kelas = kelasFilter;
       if (statusFilter) params.status = statusFilter;
+      if (tahunFilter) params.tahun_ajaran = tahunFilter;
       const res = await api.get('/admin/anak', params);
       setAnakList(res.anak_list || res.anak || (Array.isArray(res.data) ? res.data : []));
       if (res.kelas_list) setKelasList(res.kelas_list);
       if (res.ortu_list) setOrtuList(res.ortu_list);
+      if (res.tahun_ajaran_list) setTahunAjaranList(res.tahun_ajaran_list);
       if (res.summary) setStatusSummary(res.summary);
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'Gagal memuat data anak.' });
@@ -58,47 +156,114 @@ export default function AdminAnak() {
   }, []);
 
   useEffect(() => {
-    fetchAnak('', '', '');
+    fetchAnak('', '', '', '');
   }, [fetchAnak]);
 
   const handleSearch = (e) => {
     e.preventDefault();
-    fetchAnak(cari, filterKelas, filterStatus);
+    fetchAnak(cari, filterKelas, filterStatus, filterTahunAjaran);
   };
 
   const handleFilterKelasChange = (e) => {
     const nextKelas = e.target.value;
     setFilterKelas(nextKelas);
-    fetchAnak(cari, nextKelas, filterStatus);
+    fetchAnak(cari, nextKelas, filterStatus, filterTahunAjaran);
   };
 
   const handleFilterStatusChange = (status) => {
     setFilterStatus(status);
-    fetchAnak(cari, filterKelas, status);
+    fetchAnak(cari, filterKelas, status, filterTahunAjaran);
+  };
+
+  const handleFilterTahunChange = (tahun) => {
+    setFilterTahunAjaran(tahun);
+    fetchAnak(cari, filterKelas, filterStatus, tahun);
   };
 
   const handleQuickStatusChange = async (anak, nextStatus) => {
     const label = nextStatus === 'lulus' ? 'Lulus' : nextStatus === 'keluar' ? 'Pindah/Keluar' : 'Aktif';
-    const confirm = window.confirm(`Ubah status siswa "${anak.nama_anak}" menjadi "${label}"?`);
-    if (!confirm) return;
+    const ok = await sweetConfirm({
+      title: 'Ubah Status Siswa?',
+      text: `Ubah status siswa "${anak.nama_anak}" menjadi "${label}"?`,
+      icon: 'question',
+      confirmText: `Ya, Tandai ${label}`,
+      confirmVariant: 'green',
+    });
+    if (!ok) return;
 
     try {
       const res = await api.post(`/admin/anak/${anak.id_anak}/status`, { status: nextStatus });
       setMessage({ type: 'success', text: res.message || 'Status siswa berhasil diperbarui.' });
-      fetchAnak(cari, filterKelas, filterStatus);
+      fetchAnak(cari, filterKelas, filterStatus, filterTahunAjaran);
     } catch (err) {
       setMessage({ type: 'error', text: err.message || 'Gagal mengubah status siswa.' });
     }
   };
 
+  const openPromoteModal = (anak) => {
+    setMessage({ type: '', text: '' });
+    const currentTa = anak.tahun_ajaran_aktif || anak.tahun_ajaran_masuk || '2026/2027';
+    const nextTa = computeNextAcademicYear(currentTa);
+    const currentClassName = String(anak.nama_kelas || '');
+    const isCurrentlyKelasA = /\bA\b/i.test(currentClassName) && !/\bB\b/i.test(currentClassName);
+    const kelasB = findKelasByLetter(kelasList, 'B');
+    const suggestedKelasId = kelasB
+      ? String(kelasB.id_kelas)
+      : String(anak.id_kelas || '');
+
+    const ruleNote = isCurrentlyKelasA
+      ? `Aturan sekolah: siswa Kelas A (Tahun ke-1) naik ke ${kelasB?.nama_kelas || 'Kelas B'} pada Tahun ke-2.`
+      : `Aturan sekolah: siswa ${currentClassName || 'Kelas B'} (Tahun ke-1) tetap di ${kelasB?.nama_kelas || currentClassName || 'Kelas B'} pada Tahun ke-2.`;
+
+    setPromoteModal({
+      anak,
+      tahun_ajaran_lama: currentTa,
+      kelas_lama: currentClassName || '-',
+      tahun_ajaran_baru: nextTa,
+      id_kelas_baru: suggestedKelasId,
+      catatan: '',
+      ruleNote,
+    });
+  };
+
+  const handleConfirmPromote = async (e) => {
+    e.preventDefault();
+    if (!promoteModal) return;
+    setPromoting(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await api.post(`/admin/anak/${promoteModal.anak.id_anak}/lanjut-tahun-kedua`, {
+        tahun_ajaran_baru: promoteModal.tahun_ajaran_baru.trim(),
+        id_kelas_baru: Number(promoteModal.id_kelas_baru),
+        catatan: promoteModal.catatan.trim() || null,
+      });
+      setMessage({
+        type: 'success',
+        text: res.message || 'Siswa berhasil dilanjutkan ke Tahun Ajaran Kedua.',
+      });
+      setPromoteModal(null);
+      fetchAnak(cari, filterKelas, filterStatus, filterTahunAjaran);
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.message || 'Gagal melanjutkan siswa ke Tahun Ajaran Kedua.',
+      });
+    } finally {
+      setPromoting(false);
+    }
+  };
+
   const openAddModal = () => {
     setMessage({ type: '', text: '' });
+    const defaultTa = filterTahunAjaran || tahunAjaranList[0]?.tahun_ajaran || '2026/2027';
     setFormData({
       id_anak: '',
       nama_anak: '',
       nama_panggilan: '',
       jenis_kelamin: 'Laki-laki',
       status: 'aktif',
+      tahun_ajaran_masuk: defaultTa,
+      program_tk: '1_tahun',
       nomor_induk: '',
       nisn: '',
       tempat_lahir: '',
@@ -123,6 +288,8 @@ export default function AdminAnak() {
       nama_panggilan: a.nama_panggilan || '',
       jenis_kelamin: a.jenis_kelamin || 'Laki-laki',
       status: a.status || 'aktif',
+      tahun_ajaran_masuk: a.tahun_ajaran_masuk || tahunAjaranList[0]?.tahun_ajaran || '2026/2027',
+      program_tk: a.program_tk || '1_tahun',
       nomor_induk: a.nomor_induk || '',
       nisn: a.nisn || '',
       tempat_lahir: a.tempat_lahir || '',
@@ -176,6 +343,8 @@ export default function AdminAnak() {
       fd.append('id_kelas', formData.id_kelas);
       fd.append('id_ortu', formData.id_ortu);
       fd.append('status', formData.status || 'aktif');
+      fd.append('tahun_ajaran_masuk', formData.tahun_ajaran_masuk || '');
+      fd.append('program_tk', formData.program_tk || '1_tahun');
 
       if (modalMode === 'add') {
         fd.append('password', formData.password);
@@ -207,7 +376,7 @@ export default function AdminAnak() {
       }
 
       setModalMode(null);
-      fetchAnak(cari, filterKelas, filterStatus);
+      fetchAnak(cari, filterKelas, filterStatus, filterTahunAjaran);
     } catch (err) {
       setMessage({
         type: 'error',
@@ -219,12 +388,13 @@ export default function AdminAnak() {
   };
 
   const handleDelete = async (a) => {
-    if (
-      !window.confirm(
-        `Hapus data anak "${a.nama_anak}" beserta seluruh riwayat penilaian dan laporannya?`
-      )
-    )
-      return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Data Anak?',
+      text: `Hapus data anak "${a.nama_anak}" beserta seluruh riwayat penilaian dan laporannya?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/admin/anak/${a.id_anak}`);
@@ -232,7 +402,7 @@ export default function AdminAnak() {
         type: 'success',
         text: res.message || 'Data anak berhasil dihapus.',
       });
-      fetchAnak(cari, filterKelas, filterStatus);
+      fetchAnak(cari, filterKelas, filterStatus, filterTahunAjaran);
     } catch (err) {
       setMessage({
         type: 'error',
@@ -301,23 +471,49 @@ export default function AdminAnak() {
           className={`btn-theme ${filterStatus === 'aktif' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('aktif')}
         >
-          <i className="fas fa-check-circle text-success" /> Siswa Aktif ({statusSummary.aktif})
+          <i className={`fas fa-check-circle ${filterStatus === 'aktif' ? '' : 'text-success'}`} /> Siswa Aktif ({statusSummary.aktif})
         </button>
         <button
           type="button"
           className={`btn-theme ${filterStatus === 'lulus' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('lulus')}
         >
-          <i className="fas fa-graduation-cap text-primary" /> Siswa Lulus ({statusSummary.lulus})
+          <i className={`fas fa-graduation-cap ${filterStatus === 'lulus' ? '' : 'text-primary'}`} /> Siswa Lulus ({statusSummary.lulus})
         </button>
         <button
           type="button"
           className={`btn-theme ${filterStatus === 'keluar' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => handleFilterStatusChange('keluar')}
         >
-          <i className="fas fa-sign-out-alt text-muted" /> Pindah/Keluar ({statusSummary.keluar})
+          <i className={`fas fa-sign-out-alt ${filterStatus === 'keluar' ? '' : 'text-muted'}`} /> Pindah/Keluar ({statusSummary.keluar})
         </button>
       </div>
+
+      {/* FILTER TAHUN AJARAN / ANGKATAN */}
+      {tahunAjaranList.length > 0 && (
+        <div className="d-flex flex-wrap align-items-center gap-2 mb-3">
+          <span className="small fw-bold text-muted">
+            <i className="fas fa-calendar-alt me-1 text-success" /> Tahun Ajaran:
+          </span>
+          <button
+            type="button"
+            className={`btn-theme ${filterTahunAjaran === '' ? 'btn-theme-orange' : 'btn-theme-outline'} btn-sm-action`}
+            onClick={() => handleFilterTahunChange('')}
+          >
+            Semua Tahun Ajaran
+          </button>
+          {tahunAjaranList.map((ta) => (
+            <button
+              key={ta.tahun_ajaran}
+              type="button"
+              className={`btn-theme ${filterTahunAjaran === ta.tahun_ajaran ? 'btn-theme-orange' : 'btn-theme-outline'} btn-sm-action`}
+              onClick={() => handleFilterTahunChange(ta.tahun_ajaran)}
+            >
+              {ta.tahun_ajaran} ({ta.jumlah_anak})
+            </button>
+          ))}
+        </div>
+      )}
 
       <div className="theme-card">
         <div className="theme-card-header">
@@ -353,7 +549,7 @@ export default function AdminAnak() {
               <i className="fas fa-search" />
               <span>Cari</span>
             </button>
-            {(cari || filterKelas || filterStatus) && (
+            {(cari || filterKelas || filterStatus || filterTahunAjaran) && (
               <button
                 type="button"
                 className="btn-theme btn-theme-outline"
@@ -361,7 +557,8 @@ export default function AdminAnak() {
                   setCari('');
                   setFilterKelas('');
                   setFilterStatus('');
-                  fetchAnak('', '', '');
+                  setFilterTahunAjaran('');
+                  fetchAnak('', '', '', '');
                 }}
               >
                 Reset
@@ -379,7 +576,7 @@ export default function AdminAnak() {
           <div className="text-center py-5 text-muted">
             <i className="fas fa-child fa-3x mb-3 text-success opacity-50" />
             <h5>
-              {cari || filterKelas
+              {cari || filterKelas || filterStatus || filterTahunAjaran
                 ? 'Tidak ada data anak didik yang sesuai filter'
                 : 'Belum ada data anak didik'}
             </h5>
@@ -398,6 +595,7 @@ export default function AdminAnak() {
                   <th>TTL</th>
                   <th>Username</th>
                   <th>Kelas</th>
+                  <th>Tahun Ajaran & Program</th>
                   <th>Orang Tua</th>
                   <th className="text-center">Status</th>
                   <th className="text-center">Aksi</th>
@@ -460,6 +658,29 @@ export default function AdminAnak() {
                         <span className="text-muted fst-italic fw-normal">Belum ada</span>
                       )}
                     </td>
+                    <td>
+                      <div className="fw-semibold text-dark small">
+                        {a.tahun_ajaran_aktif || a.tahun_ajaran_masuk || '-'}
+                      </div>
+                      <div className="d-flex flex-wrap gap-1 mt-1">
+                        <span
+                          className={`badge-theme ${
+                            Number(a.tahun_ke || 1) >= 2 ? 'badge-dark-green' : 'badge-green'
+                          }`}
+                          style={{ fontSize: '0.68rem' }}
+                        >
+                          Tahun ke-{a.tahun_ke || 1}
+                        </span>
+                        <span
+                          className={`badge-theme ${
+                            a.program_tk === '2_tahun' ? 'badge-orange' : 'badge-blue'
+                          }`}
+                          style={{ fontSize: '0.68rem' }}
+                        >
+                          {a.program_tk === '2_tahun' ? '2 Tahun' : '1 Tahun'}
+                        </span>
+                      </div>
+                    </td>
                     <td>{a.nama_ortu || '-'}</td>
                     <td className="text-center">
                       {a.status === 'lulus' ? (
@@ -495,8 +716,23 @@ export default function AdminAnak() {
                           <i className="fas fa-edit" />
                         </button>
 
+                        {/* Tombol Lanjut Tahun Ke-2 (Khusus Siswa Aktif Program 2 Tahun yang masih Tahun ke-1) */}
+                        {(a.status || 'aktif') === 'aktif' &&
+                          a.program_tk === '2_tahun' &&
+                          Number(a.tahun_ke || 1) < 2 && (
+                            <button
+                              type="button"
+                              className="btn btn-sm btn-outline-warning py-0 px-2 fw-semibold"
+                              style={{ fontSize: '11px', color: '#c2410c', borderColor: '#fb923c' }}
+                              onClick={() => openPromoteModal(a)}
+                              title="Lanjutkan siswa ke Tahun Ajaran Kedua (Kelas A → B, atau Kelas B → tetap B)"
+                            >
+                              <i className="fas fa-level-up-alt me-1" /> Lanjut Thn 2
+                            </button>
+                          )}
+
                         {/* Quick Toggle Status */}
-                        {a.status === 'aktif' ? (
+                        {(a.status || 'aktif') === 'aktif' ? (
                           <button
                             type="button"
                             className="btn btn-sm btn-outline-primary py-0 px-2"
@@ -655,13 +891,25 @@ export default function AdminAnak() {
                       type="date"
                       className="form-control-theme"
                       value={formData.tanggal_lahir}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          tanggal_lahir: e.target.value,
-                        })
-                      }
+                      onChange={(e) => {
+                        const nextDob = e.target.value;
+                        const info = computeAgeInfo(nextDob, kelasList);
+                        setFormData((prev) => ({
+                          ...prev,
+                          tanggal_lahir: nextDob,
+                          id_kelas:
+                            modalMode === 'add' && info?.suggestedKelas
+                              ? String(info.suggestedKelas.id_kelas)
+                              : prev.id_kelas,
+                        }));
+                      }}
                     />
+                    {ageInfo && (
+                      <div className="form-text small text-success fw-semibold mt-1">
+                        <i className="fas fa-info-circle me-1" />
+                        {ageInfo.hint}
+                      </div>
+                    )}
                   </div>
 
                   <div className="col-md-4">
@@ -712,9 +960,47 @@ export default function AdminAnak() {
                       }
                       required
                     >
-                      <option value="aktif">🟢 Aktif (Sedang Bersekolah)</option>
-                      <option value="lulus">🔵 Lulus (Tamat PAUD)</option>
-                      <option value="keluar">⚪ Pindah / Keluar</option>
+                      <option value="aktif">Aktif (Sedang Bersekolah)</option>
+                      <option value="lulus">Lulus (Tamat PAUD)</option>
+                      <option value="keluar">Pindah / Keluar</option>
+                    </select>
+                  </div>
+
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Tahun Ajaran Masuk *</label>
+                    <input
+                      type="text"
+                      list="tahun-ajaran-options"
+                      className="form-control-theme"
+                      placeholder="Contoh: 2026/2027"
+                      value={formData.tahun_ajaran_masuk || ''}
+                      onChange={(e) =>
+                        setFormData({ ...formData, tahun_ajaran_masuk: e.target.value })
+                      }
+                      required
+                    />
+                    <datalist id="tahun-ajaran-options">
+                      {tahunAjaranList.map((ta) => (
+                        <option key={ta.tahun_ajaran} value={ta.tahun_ajaran} />
+                      ))}
+                      <option value="2025/2026" />
+                      <option value="2026/2027" />
+                      <option value="2027/2028" />
+                    </datalist>
+                  </div>
+
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Program TK *</label>
+                    <select
+                      className="form-select-theme"
+                      value={formData.program_tk || '1_tahun'}
+                      onChange={(e) =>
+                        setFormData({ ...formData, program_tk: e.target.value })
+                      }
+                      required
+                    >
+                      <option value="1_tahun">Program 1 Tahun (2 Semester)</option>
+                      <option value="2_tahun">Program 2 Tahun (4 Semester)</option>
                     </select>
                   </div>
 
@@ -945,6 +1231,17 @@ export default function AdminAnak() {
                             {profileModal.anak.nama_kelas || '-'}
                           </div>
                           <div>
+                            <strong>Program TK:</strong>{' '}
+                            {profileModal.anak.program_tk === '2_tahun'
+                              ? 'Program 2 Tahun (4 Semester)'
+                              : 'Program 1 Tahun (2 Semester)'}
+                          </div>
+                          <div>
+                            <strong>Tahun Ajaran Aktif:</strong>{' '}
+                            {profileModal.anak.tahun_ajaran_aktif || profileModal.anak.tahun_ajaran_masuk || '-'}{' '}
+                            (Tahun ke-{profileModal.anak.tahun_ke || 1})
+                          </div>
+                          <div>
                             <strong>Username:</strong>{' '}
                             <code>{profileModal.anak.username}</code>
                           </div>
@@ -1020,6 +1317,51 @@ export default function AdminAnak() {
                         </div>
                       </div>
                     </div>
+
+                    {/* Card 5: Riwayat Tahun Ajaran & Kelas */}
+                    <div className="col-12">
+                      <div className="info-box-item">
+                        <div className="info-box-label">
+                          <i className="fas fa-history me-1" /> 5. Riwayat Tahun Ajaran & Kelas
+                        </div>
+                        {Array.isArray(profileModal.riwayat_tahun_ajaran) &&
+                        profileModal.riwayat_tahun_ajaran.length > 0 ? (
+                          <div className="d-flex flex-column gap-2 mt-2">
+                            {profileModal.riwayat_tahun_ajaran.map((rt) => (
+                              <div
+                                key={rt.id_riwayat}
+                                className="d-flex flex-wrap align-items-center justify-content-between gap-2 p-2 rounded-2 bg-white border small"
+                              >
+                                <div className="d-flex flex-wrap align-items-center gap-2">
+                                  <span className="badge-theme badge-dark-green">
+                                    Tahun ke-{rt.tahun_ke}
+                                  </span>
+                                  <strong className="text-dark">{rt.tahun_ajaran}</strong>
+                                  <span className="text-muted">•</span>
+                                  <span className="fw-semibold text-success">{rt.nama_kelas}</span>
+                                </div>
+                                <div className="d-flex align-items-center gap-2">
+                                  {rt.catatan && (
+                                    <span className="text-muted fst-italic">{rt.catatan}</span>
+                                  )}
+                                  <span
+                                    className={`badge-theme ${
+                                      rt.status === 'aktif' ? 'badge-green' : 'badge-blue'
+                                    }`}
+                                  >
+                                    {rt.status === 'aktif' ? 'Berjalan' : 'Selesai'}
+                                  </span>
+                                </div>
+                              </div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="small text-muted fst-italic mt-2">
+                            Belum ada catatan riwayat tahun ajaran.
+                          </div>
+                        )}
+                      </div>
+                    </div>
                   </div>
                 </>
               )}
@@ -1034,6 +1376,119 @@ export default function AdminAnak() {
                 Tutup
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL LANJUT TAHUN AJARAN KEDUA (PROGRAM 2 TAHUN) */}
+      {promoteModal && (
+        <div
+          className="theme-modal-backdrop"
+          onClick={() => setPromoteModal(null)}
+        >
+          <div
+            className="theme-modal"
+            style={{ maxWidth: '520px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="theme-modal-header">
+              <h4>
+                <i className="fas fa-level-up-alt" />
+                <span>Lanjut ke Tahun Ajaran Kedua</span>
+              </h4>
+              <button
+                type="button"
+                className="theme-modal-close"
+                onClick={() => setPromoteModal(null)}
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+            <form onSubmit={handleConfirmPromote}>
+              <div className="theme-modal-body">
+                <div
+                  className="p-3 rounded-3 mb-3 small"
+                  style={{ background: '#ecfdf5', border: '1px solid #a7f3d0' }}
+                >
+                  <div className="fw-bold text-dark fs-6 mb-1">
+                    {promoteModal.anak.nama_anak}
+                  </div>
+                  <div className="text-muted">
+                    Tahun ke-1 saat ini: <strong>{promoteModal.tahun_ajaran_lama}</strong> —{' '}
+                    <strong>{promoteModal.kelas_lama}</strong>
+                  </div>
+                </div>
+
+                <div className="alert alert-warning small py-2 px-3 mb-3">
+                  <i className="fas fa-info-circle me-1" />
+                  {promoteModal.ruleNote}
+                </div>
+
+                <div className="row g-3">
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Tahun Ajaran Kedua *</label>
+                    <input
+                      type="text"
+                      list="tahun-ajaran-options"
+                      className="form-control-theme"
+                      placeholder="Contoh: 2027/2028"
+                      value={promoteModal.tahun_ajaran_baru}
+                      onChange={(e) =>
+                        setPromoteModal((p) => ({ ...p, tahun_ajaran_baru: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Kelas Tahun Kedua *</label>
+                    <select
+                      className="form-select-theme"
+                      value={promoteModal.id_kelas_baru}
+                      onChange={(e) =>
+                        setPromoteModal((p) => ({ ...p, id_kelas_baru: e.target.value }))
+                      }
+                      required
+                    >
+                      <option value="">-- Pilih Kelas --</option>
+                      {kelasList.map((k) => (
+                        <option key={k.id_kelas} value={k.id_kelas}>
+                          {k.nama_kelas}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="col-12">
+                    <label className="form-label-theme">Catatan (Opsional)</label>
+                    <input
+                      type="text"
+                      className="form-control-theme"
+                      placeholder="Kosongkan untuk catatan otomatis sistem"
+                      value={promoteModal.catatan}
+                      onChange={(e) =>
+                        setPromoteModal((p) => ({ ...p, catatan: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="theme-modal-footer">
+                <button
+                  type="button"
+                  className="btn-theme btn-theme-outline"
+                  onClick={() => setPromoteModal(null)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-theme btn-theme-orange"
+                  disabled={promoting}
+                >
+                  <i className="fas fa-check-circle" />
+                  <span>{promoting ? 'Memproses...' : 'Simpan Tahun Kedua'}</span>
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}

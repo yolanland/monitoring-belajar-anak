@@ -1,6 +1,8 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+import { formatWaktuId } from '../../components/ModulHelpers';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 function isUrgentDeadline(deadlineStr, status) {
   if (!deadlineStr || status === 'selesai') return false;
@@ -47,7 +49,8 @@ export default function GuruTugas() {
 
   const getTomorrowDefault = () => {
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    return d.toISOString().slice(0, 16);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
   };
 
   const openAddModal = () => {
@@ -108,7 +111,13 @@ export default function GuruTugas() {
   };
 
   const handleDelete = async (t) => {
-    if (!window.confirm(`Hapus tugas "${t.judul}"?`)) return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Tugas Anak?',
+      text: `Apakah Anda yakin ingin menghapus tugas "${t.judul}"?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/guru/tugas/${t.id_tugas}`);
@@ -221,7 +230,7 @@ export default function GuruTugas() {
                         {t.deskripsi || '-'}
                       </td>
                       <td>
-                        <div className="fw-semibold">{t.deadline}</div>
+                        <div className="fw-semibold">{formatWaktuId(t.deadline)}</div>
                         {urgent && (
                           <span className="badge-theme badge-orange mt-1">
                             <i className="fas fa-clock" /> Segera Berakhir (≤ 2
@@ -237,7 +246,7 @@ export default function GuruTugas() {
                               : 'badge-orange'
                           }`}
                         >
-                          {t.status}
+                          {t.status === 'selesai' ? 'Selesai' : 'Sedang Berlangsung'}
                         </span>
                       </td>
                       <td className="text-center">

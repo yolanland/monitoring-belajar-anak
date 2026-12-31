@@ -1,8 +1,8 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
+import WeeklyProgressCharts from '../../components/WeeklyProgressCharts';
 
 export default function OrangtuaDashboard() {
   const { user } = useAuth();
@@ -14,15 +14,18 @@ export default function OrangtuaDashboard() {
     tugas_mendekati: 0,
     tugasList: [],
   });
+  const [modul3Penilaian, setModul3Penilaian] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
   useEffect(() => {
     let mounted = true;
     setLoading(true);
-    api
-      .get('/orangtua/dashboard')
-      .then((res) => {
+    Promise.all([
+      api.get('/orangtua/dashboard'),
+      api.get('/orangtua/modul3/penilaian').catch(() => ({})),
+    ])
+      .then(([res, resM3]) => {
         if (!mounted) return;
         setData({
           anak: res.anak || res.data?.anak || null,
@@ -32,6 +35,7 @@ export default function OrangtuaDashboard() {
           tugas_mendekati: res.tugas_mendekati ?? res.data?.tugas_mendekati ?? 0,
           tugasList: res.tugasList || res.tugas || res.data?.tugasList || [],
         });
+        setModul3Penilaian(resM3.penilaian_list || resM3.data?.penilaian_list || []);
       })
       .catch((err) => {
         if (mounted) setError(err.message || 'Gagal memuat dashboard orang tua.');
@@ -63,20 +67,6 @@ export default function OrangtuaDashboard() {
             {anak.nama_kelas ? `di ${anak.nama_kelas}` : ''} secara mudah dan real-time.
           </p>
         </div>
-        <div className="d-flex gap-2 flex-wrap">
-          <Link to="/orangtua/nilai-anak" className="btn-theme btn-theme-orange">
-            <i className="fas fa-clipboard-check me-2" />
-            Lihat Nilai Anak
-          </Link>
-          <Link to="/orangtua/rekomendasi" className="btn-theme btn-theme-outline">
-            <i className="fas fa-puzzle-piece me-2" />
-            Rekomendasi Kegiatan
-          </Link>
-          <Link to="/orangtua/laporan-anak" className="btn-theme btn-theme-outline">
-            <i className="fas fa-file-alt me-2" />
-            Laporan Perkembangan
-          </Link>
-        </div>
       </div>
 
       {error && (
@@ -103,31 +93,16 @@ export default function OrangtuaDashboard() {
               </div>
               <div className="stat-info flex-grow-1">
                 <h3>{data.totalTugas}</h3>
-                <p>Total Tugas Aktif</p>
+                <p>Tugas Aktif</p>
                 <div className="mt-2">
                   <span className="badge-theme badge-green">
-                    <i className="fas fa-check-circle" /> Belum lewat deadline
+                    <i className="fas fa-clock" /> Sedang berlangsung
                   </span>
                 </div>
               </div>
             </div>
 
             <div className="stat-card orange">
-              <div className="stat-icon">
-                <i className="fas fa-spinner fa-spin" />
-              </div>
-              <div className="stat-info flex-grow-1">
-                <h3>{data.tugas_berlangsung}</h3>
-                <p>Sedang Berlangsung</p>
-                <div className="mt-2">
-                  <span className="badge-theme badge-orange">
-                    <i className="fas fa-clock" /> Perlu diselesaikan
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            <div className="stat-card dark-green">
               <div className="stat-icon">
                 <i className="fas fa-hourglass-half" />
               </div>
@@ -150,10 +125,6 @@ export default function OrangtuaDashboard() {
                 <i className="fas fa-child" />
                 <span>Informasi Ananda Terdaftar</span>
               </h3>
-              <Link to="/orangtua/pengaturan" className="btn-theme btn-theme-outline btn-sm-action">
-                <i className="fas fa-cog me-1" />
-                Pengaturan Akun
-              </Link>
             </div>
             <div className="theme-card-body">
               <div className="row g-4 align-items-center">
@@ -224,6 +195,13 @@ export default function OrangtuaDashboard() {
               </div>
             </div>
           </div>
+
+          {/* Grafik Progres Mingguan 7 Aspek Ananda */}
+          <WeeklyProgressCharts
+            penilaianList={modul3Penilaian}
+            namaAnak={anak.nama_anak || ''}
+            subtitle="Tren mingguan dan profil keseimbangan 7 aspek perkembangan ananda"
+          />
 
           {/* Tugas Aktif Section */}
           <div className="theme-card">

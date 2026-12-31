@@ -128,7 +128,7 @@ export function StatusKonfigurasiBadge({ status, isActive }) {
 
 export function PemicuLabel({ pemicu }) {
   const map = {
-    auto_modul3: 'Otomatis saat simpan/revisi Modul 3',
+    auto_modul3: 'Otomatis saat simpan/revisi penilaian 7 aspek',
     manual_guru: 'Perhitungan manual oleh Guru',
     hitung_ulang_guru: 'Perhitungan ulang oleh Guru',
     recalc_guru: 'Perhitungan ulang oleh Guru',

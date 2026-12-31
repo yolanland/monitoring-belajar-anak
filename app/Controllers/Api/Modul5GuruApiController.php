@@ -684,11 +684,17 @@ class Modul5GuruApiController extends Modul5BaseApiController
             ->whereIn('a.id_kelas', $filterIdKelas ? [$filterIdKelas] : $kelasIds);
 
         $anakRows = $builder->orderBy('k.nama_kelas', 'ASC')->orderBy('a.nama_anak', 'ASC')->get()->getResultArray();
-        $latestSpkByAnak      = [];
+        $latestSpkByAnak       = [];
         $latestPenilaianByAnak = [];
+        $iqroCountByAnak       = [];
+        $abacagaCountByAnak    = [];
+        $tambahanCountByAnak   = [];
 
         if ($filterIdPeriode && ! empty($anakRows)) {
-            $anakIds = array_map(static fn (array $a): int => (int) $a['id_anak'], $anakRows);
+            $anakIds    = array_map(static fn (array $a): int => (int) $a['id_anak'], $anakRows);
+            $periodeRow = $this->periodeModel->find($filterIdPeriode);
+            $tglMulai   = (string) ($periodeRow['tanggal_mulai'] ?? '2000-01-01');
+            $tglSelesai = (string) ($periodeRow['tanggal_selesai'] ?? '2099-12-31');
 
             $histories = $this->spkPerhitunganModel->getHistoryList([
                 'kelas_ids'   => $filterIdKelas ? [$filterIdKelas] : $kelasIds,
@@ -718,22 +724,110 @@ class Modul5GuruApiController extends Modul5BaseApiController
                 }
                 $cntAspek = (int) $pr['jumlah_aspek_terisi'];
                 $latestPenilaianByAnak[$pidAnak] = [
-                    'id_penilaian'       => (int) $pr['id_penilaian'],
-                    'tanggal_nilai'      => (string) $pr['tanggal_nilai'],
-                    'versi'              => (int) $pr['versi'],
+                    'id_penilaian'        => (int) $pr['id_penilaian'],
+                    'tanggal_nilai'       => (string) $pr['tanggal_nilai'],
+                    'versi'               => (int) $pr['versi'],
                     'jumlah_aspek_terisi' => $cntAspek,
-                    'status_penilaian'   => $cntAspek === 7 ? 'lengkap_7_aspek' : 'belum_lengkap',
+                    'status_penilaian'    => $cntAspek === 7 ? 'lengkap_7_aspek' : 'belum_lengkap',
                 ];
+            }
+
+            // Cek kelengkapan Tab IQRO pada periode terpilih
+            $iqroCounts = $this->db->table('penilaian_iqro')
+                ->select('id_anak, COUNT(*) AS cnt')
+                ->whereIn('id_anak', $anakIds)
+                ->groupStart()
+                    ->where('id_periode', $filterIdPeriode)
+                    ->orGroupStart()
+                        ->where('id_periode IS NULL', null, false)
+                        ->where('tanggal_nilai >=', $tglMulai)
+                        ->where('tanggal_nilai <=', $tglSelesai)
+                    ->groupEnd()
+                ->groupEnd()
+                ->groupBy('id_anak')
+                ->get()
+                ->getResultArray();
+            foreach ($iqroCounts as $ic) {
+                $iqroCountByAnak[(int) $ic['id_anak']] = (int) $ic['cnt'];
+            }
+
+            // Cek kelengkapan Tab ABACAGA pada periode terpilih
+            $abacagaCounts = $this->db->table('penilaian_abacaga')
+                ->select('id_anak, COUNT(*) AS cnt')
+                ->whereIn('id_anak', $anakIds)
+                ->groupStart()
+                    ->where('id_periode', $filterIdPeriode)
+                    ->orGroupStart()
+                        ->where('id_periode IS NULL', null, false)
+                        ->where('tanggal_nilai >=', $tglMulai)
+                        ->where('tanggal_nilai <=', $tglSelesai)
+                    ->groupEnd()
+                ->groupEnd()
+                ->groupBy('id_anak')
+                ->get()
+                ->getResultArray();
+            foreach ($abacagaCounts as $ac) {
+                $abacagaCountByAnak[(int) $ac['id_anak']] = (int) $ac['cnt'];
+            }
+
+            // Cek jumlah Penilaian Tambahan (opsional) pada periode terpilih
+            if ($this->db->tableExists('penilaian_tambahan')) {
+                $tambahanCounts = $this->db->table('penilaian_tambahan')
+                    ->select('id_anak, COUNT(*) AS cnt')
+                    ->whereIn('id_anak', $anakIds)
+                    ->groupStart()
+                        ->where('id_periode', $filterIdPeriode)
+                        ->orGroupStart()
+                            ->where('id_periode IS NULL', null, false)
+                            ->where('tanggal_nilai >=', $tglMulai)
+                            ->where('tanggal_nilai <=', $tglSelesai)
+                        ->groupEnd()
+                    ->groupEnd()
+                    ->groupBy('id_anak')
+                    ->get()
+                    ->getResultArray();
+                foreach ($tambahanCounts as $tc) {
+                    $tambahanCountByAnak[(int) $tc['id_anak']] = (int) $tc['cnt'];
+                }
             }
         }
 
         foreach ($anakRows as &$anak) {
-            $aid = (int) $anak['id_anak'];
+            $aid        = (int) $anak['id_anak'];
+            $penInfo    = $latestPenilaianByAnak[$aid] ?? null;
+            $spk7Ready  = ($penInfo['status_penilaian'] ?? '') === 'lengkap_7_aspek';
+            $iqroReady  = ($iqroCountByAnak[$aid] ?? 0) > 0;
+            $abacReady  = ($abacagaCountByAnak[$aid] ?? 0) > 0;
+            $tambCount  = $tambahanCountByAnak[$aid] ?? 0;
+
+            $missingTabs = [];
+            if (! $iqroReady) {
+                $missingTabs[] = 'Penilaian IQRO';
+            }
+            if (! $abacReady) {
+                $missingTabs[] = 'Penilaian ABACAGA';
+            }
+            if (! $spk7Ready) {
+                $missingTabs[] = 'Penilaian SPK (7 Aspek)';
+            }
+
+            if (empty($missingTabs)) {
+                $overallStatus = 'lengkap_7_aspek';
+            } elseif ($spk7Ready || $iqroReady || $abacReady || ($penInfo['jumlah_aspek_terisi'] ?? 0) > 0) {
+                $overallStatus = 'belum_lengkap';
+            } else {
+                $overallStatus = 'belum_ada_penilaian';
+            }
+
             $anak['id_anak']                    = $aid;
             $anak['id_kelas']                   = (int) $anak['id_kelas'];
             $anak['spk_terakhir']               = $latestSpkByAnak[$aid] ?? null;
-            $penInfo                            = $latestPenilaianByAnak[$aid] ?? null;
-            $anak['status_penilaian']           = $penInfo['status_penilaian'] ?? 'belum_ada_penilaian';
+            $anak['status_penilaian']           = $overallStatus;
+            $anak['iqro_terisi']                = $iqroReady;
+            $anak['abacaga_terisi']             = $abacReady;
+            $anak['spk_7_aspek_terisi']         = $spk7Ready;
+            $anak['jumlah_tambahan']            = $tambCount;
+            $anak['tab_belum_lengkap']          = $missingTabs;
             $anak['tanggal_penilaian_terakhir'] = $penInfo['tanggal_nilai'] ?? null;
             $anak['id_penilaian_terbaru']       = $penInfo['id_penilaian'] ?? null;
             $anak['jumlah_aspek_terisi']        = $penInfo['jumlah_aspek_terisi'] ?? 0;

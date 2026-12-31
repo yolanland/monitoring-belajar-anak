@@ -17,7 +17,10 @@ $registerApiRoutes = function ($routes) {
     // Auth API
     $routes->get('auth/app-info', 'AuthApiController::appInfo');
     $routes->post('auth/login', 'AuthApiController::login');
+    $routes->post('auth/forgot-password', 'AuthApiController::forgotPassword');
     $routes->get('auth/me', 'AuthApiController::me', ['filter' => 'api_auth']);
+    $routes->post('auth/ping', 'AuthApiController::ping', ['filter' => 'api_auth']);
+    $routes->post('auth/force-change-password', 'AuthApiController::forceChangePassword', ['filter' => 'api_auth']);
     $routes->post('auth/logout', 'AuthApiController::logout');
 
     // Admin API
@@ -47,6 +50,7 @@ $registerApiRoutes = function ($routes) {
         $routes->post('anak/(:num)', 'AdminApiController::anakUpdate/$1');
         $routes->put('anak/(:num)', 'AdminApiController::anakUpdate/$1');
         $routes->post('anak/(:num)/status', 'AdminApiController::anakSetStatus/$1');
+        $routes->post('anak/(:num)/lanjut-tahun-kedua', 'AdminApiController::anakLanjutTahunKedua/$1');
         $routes->delete('anak/(:num)', 'AdminApiController::anakDelete/$1');
 
         // Kelas CRUD
@@ -61,9 +65,12 @@ $registerApiRoutes = function ($routes) {
         $routes->get('laporan', 'AdminApiController::laporanIndex');
 
 
-        // Pengaturan Admin
+        // Pengaturan Admin & Permintaan Reset Password (Opsi B)
         $routes->get('pengaturan', 'AdminApiController::pengaturanShow');
         $routes->post('pengaturan', 'AdminApiController::pengaturanUpdate');
+        $routes->get('password-resets', 'AdminApiController::passwordResetsIndex');
+        $routes->post('password-resets/(:num)/approve', 'AdminApiController::passwordResetApprove/$1');
+        $routes->post('password-resets/(:num)/reject', 'AdminApiController::passwordResetReject/$1');
 
         // Modul 3 & Modul 4 – Monitoring Read-Only untuk Admin (Tanpa wewenang persetujuan/validasi/ubah kerja Guru)
         $routes->get('modul3/aspek', 'Modul3AdminApiController::aspekIndex');
@@ -94,11 +101,11 @@ $registerApiRoutes = function ($routes) {
         $routes->post('modul3/usulan-indikator/(:num)/setujui', 'Modul3AdminApiController::forbiddenOperationalWrite');
         $routes->post('modul3/usulan-indikator/(:num)/tolak', 'Modul3AdminApiController::forbiddenOperationalWrite');
 
-        $routes->post('modul3/periode', 'Modul3AdminApiController::forbiddenOperationalWrite');
-        $routes->post('modul3/periode/(:num)', 'Modul3AdminApiController::forbiddenOperationalWrite');
-        $routes->put('modul3/periode/(:num)', 'Modul3AdminApiController::forbiddenOperationalWrite');
-        $routes->post('modul3/periode/(:num)/konfirmasi', 'Modul3AdminApiController::forbiddenOperationalWrite');
-        $routes->delete('modul3/periode/(:num)', 'Modul3AdminApiController::forbiddenOperationalWrite');
+        // Pengelolaan Tahun Ajaran & Semester (Periode Penilaian) oleh Admin
+        $routes->post('modul3/periode', 'Modul3AdminApiController::periodeStore');
+        $routes->post('modul3/periode/(:num)', 'Modul3AdminApiController::periodeUpdate/$1');
+        $routes->put('modul3/periode/(:num)', 'Modul3AdminApiController::periodeUpdate/$1');
+        $routes->delete('modul3/periode/(:num)', 'Modul3AdminApiController::periodeDelete/$1');
 
         $routes->post('modul3/penilaian', 'Modul3AdminApiController::forbiddenOperationalWrite');
         $routes->post('modul3/penilaian/(:num)', 'Modul3AdminApiController::forbiddenOperationalWrite');
@@ -119,6 +126,7 @@ $registerApiRoutes = function ($routes) {
         $routes->get('modul5/periode/(:num)/kegiatan', 'Modul3AdminApiController::periodeKegiatanIndex/$1');
         $routes->post('modul5/periode/(:num)/kegiatan', 'Modul3AdminApiController::periodeKegiatanAssign/$1');
         $routes->post('modul5/periode/(:num)/kegiatan/assign-all', 'Modul3AdminApiController::periodeKegiatanAssignAll/$1');
+        $routes->post('modul5/periode/(:num)/kegiatan/bulk', 'Modul3AdminApiController::periodeKegiatanBulk/$1');
         $routes->delete('modul5/periode/kegiatan/(:num)', 'Modul3AdminApiController::periodeKegiatanRemove/$1');
         $routes->get('modul5/konfigurasi', 'Modul5AdminApiController::konfigurasiIndex');
         $routes->get('modul5/konfigurasi/(:num)', 'Modul5AdminApiController::konfigurasiShow/$1');
@@ -165,6 +173,12 @@ $registerApiRoutes = function ($routes) {
         $routes->get('penilaian-abacaga/export-excel', 'GuruApiController::exportAbacagaExcel');
         $routes->get('penilaian-abacaga/export-pdf', 'GuruApiController::exportAbacagaPdf');
 
+        $routes->get('penilaian-tambahan', 'GuruApiController::penilaianTambahan');
+        $routes->post('penilaian-tambahan', 'GuruApiController::storePenilaianTambahan');
+        $routes->delete('penilaian-tambahan/(:num)', 'GuruApiController::deletePenilaianTambahan/$1');
+        $routes->get('penilaian-tambahan/export-excel', 'GuruApiController::exportTambahanExcel');
+        $routes->get('penilaian-tambahan/export-pdf', 'GuruApiController::exportTambahanPdf');
+
         // Laporan Guru
         $routes->get('laporan', 'GuruApiController::laporanIndex');
         $routes->post('laporan', 'GuruApiController::laporanStore');
@@ -202,6 +216,8 @@ $registerApiRoutes = function ($routes) {
         $routes->get('modul3/anak', 'Modul3GuruApiController::anakIndex');
         $routes->get('modul3/anak/(:num)/perbandingan', 'Modul3GuruApiController::perbandinganAnak/$1');
         $routes->get('modul3/penilaian', 'Modul3GuruApiController::penilaianIndex');
+        $routes->get('modul3/penilaian/export-excel', 'Modul3GuruApiController::penilaianExportExcel');
+        $routes->get('modul3/penilaian/export-pdf', 'Modul3GuruApiController::penilaianExportPdf');
         $routes->post('modul3/penilaian', 'Modul3GuruApiController::penilaianStore');
         $routes->get('modul3/penilaian/(:num)', 'Modul3GuruApiController::penilaianShow/$1');
         $routes->post('modul3/penilaian/(:num)', 'Modul3GuruApiController::penilaianUpdate/$1');
@@ -257,6 +273,11 @@ $registerApiRoutes = function ($routes) {
         $routes->get('modul5/anak/(:num)/rekomendasi', 'Modul5GuruApiController::anakRekomendasi/$1');
         $routes->get('modul5/riwayat', 'Modul5GuruApiController::riwayatIndex');
         $routes->get('modul5/perhitungan/(:num)', 'Modul5GuruApiController::perhitunganShow/$1');
+
+        // Modul 6 – Ringkasan Rekomendasi Kelas oleh Guru (Agregasi Rekomendasi Final Modul 5 per Kelas)
+        $routes->get('modul6/filter-options', 'Modul6GuruApiController::filterOptions');
+        $routes->get('modul6/ringkasan-kelas', 'Modul6GuruApiController::ringkasanKelas');
+        $routes->get('modul6/ringkasan-kelas/detail', 'Modul6GuruApiController::detailKegiatan');
     });
 
     // Orang Tua API
@@ -291,6 +312,9 @@ $registerApiRoutes = function ($routes) {
         $routes->put('modul5/(:any)', 'Modul5OrangtuaApiController::forbiddenAccess');
         $routes->patch('modul5/(:any)', 'Modul5OrangtuaApiController::forbiddenAccess');
         $routes->delete('modul5/(:any)', 'Modul5OrangtuaApiController::forbiddenAccess');
+
+        // Modul 6 – Dilarang untuk Orang Tua (Khusus Guru sesuai kelas yang diampu)
+        $routes->get('modul6/(:any)', 'Modul5OrangtuaApiController::forbiddenAccess');
     });
 };
 
@@ -380,6 +404,8 @@ $serveReactApp = static function () {
     if (file_exists($indexPath)) {
         return service('response')
             ->setStatusCode(200)
+            ->setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, max-age=0')
+            ->setHeader('Pragma', 'no-cache')
             ->setContentType('text/html')
             ->setBody(file_get_contents($indexPath));
     }
@@ -389,6 +415,7 @@ $serveReactApp = static function () {
 $routes->get('/', $serveReactApp);
 $routes->get('public', $serveReactApp);
 $routes->get('login', $serveReactApp);
+$routes->get('wajib-ganti-password', $serveReactApp);
 $routes->get('monitoring', $serveReactApp);
 $routes->get('monitoring/public', $serveReactApp);
 $routes->get('admin/dashboard', $serveReactApp);

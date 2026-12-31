@@ -1,6 +1,8 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../../components/Layout';
 import api, { getLaporanFileUrl } from '../../services/api';
+import { formatTanggalId } from '../../components/ModulHelpers';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function GuruLaporan() {
   const [laporanList, setLaporanList] = useState([]);
@@ -8,6 +10,7 @@ export default function GuruLaporan() {
   const [kelasList, setKelasList] = useState([]);
   const [anakList, setAnakList] = useState([]);
   const [tahun, setTahun] = useState('');
+  const [searchQuery, setSearchQuery] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
 
@@ -45,6 +48,18 @@ export default function GuruLaporan() {
   const filteredAnakForModal = formData.id_kelas
     ? anakList.filter((a) => String(a.id_kelas) === String(formData.id_kelas))
     : anakList;
+
+  const filteredLaporanList = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return laporanList;
+    return laporanList.filter(
+      (item) =>
+        (item.nama_anak || '').toLowerCase().includes(q) ||
+        (item.nama_kelas || '').toLowerCase().includes(q) ||
+        (item.tanggal_laporan || '').toLowerCase().includes(q) ||
+        (item.file_laporan || '').toLowerCase().includes(q)
+    );
+  }, [laporanList, searchQuery]);
 
   const openModal = () => {
     const defaultKelas = kelasList[0]?.id_kelas || '';
@@ -94,12 +109,13 @@ export default function GuruLaporan() {
   };
 
   const handleDelete = async (item) => {
-    if (
-      !window.confirm(
-        `Hapus laporan perkembangan "${item.nama_anak}" tanggal ${item.tanggal_laporan}?`
-      )
-    )
-      return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Laporan Perkembangan?',
+      text: `Hapus laporan perkembangan "${item.nama_anak}" tanggal ${formatTanggalId(item.tanggal_laporan)}?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/guru/laporan/${item.id_laporan}`);
@@ -186,11 +202,45 @@ export default function GuruLaporan() {
       )}
 
       <div className="theme-card">
-        <div className="theme-card-header">
+        <div className="theme-card-header flex-wrap gap-2">
           <h3 className="theme-card-title">
             <i className="fas fa-folder-open" />
-            <span>Daftar Laporan Diunggah ({laporanList.length})</span>
+            <span>
+              Daftar Laporan Diunggah (
+              {searchQuery.trim()
+                ? `${filteredLaporanList.length} dari ${laporanList.length}`
+                : laporanList.length}
+              )
+            </span>
           </h3>
+
+          <div className="position-relative" style={{ minWidth: '260px', flex: '0 1 320px' }}>
+            <i
+              className="fas fa-search text-muted position-absolute top-50 translate-middle-y"
+              style={{ left: '12px', pointerEvents: 'none', fontSize: '0.85rem' }}
+            />
+            <input
+              type="text"
+              className="form-control-theme"
+              style={{
+                paddingLeft: '34px',
+                paddingRight: searchQuery ? '34px' : '12px',
+              }}
+              placeholder="Cari nama anak, kelas, tanggal, atau file..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                className="btn btn-link text-muted position-absolute top-50 end-0 translate-middle-y py-0 px-2"
+                onClick={() => setSearchQuery('')}
+                aria-label="Hapus pencarian"
+              >
+                <i className="fas fa-times-circle" />
+              </button>
+            )}
+          </div>
         </div>
 
         {loading ? (
@@ -202,6 +252,21 @@ export default function GuruLaporan() {
           <div className="text-center py-5 text-muted">
             <i className="fas fa-file-alt fa-3x mb-3 text-success opacity-50" />
             <h5>Belum ada laporan diunggah</h5>
+          </div>
+        ) : filteredLaporanList.length === 0 ? (
+          <div className="text-center py-5 text-muted">
+            <i className="fas fa-search fa-3x mb-3 text-success opacity-50" />
+            <h5>Laporan tidak ditemukan</h5>
+            <p className="mb-3">
+              Tidak ada laporan yang cocok dengan kata kunci &ldquo;{searchQuery}&rdquo;.
+            </p>
+            <button
+              type="button"
+              className="btn-theme btn-theme-outline btn-sm-action"
+              onClick={() => setSearchQuery('')}
+            >
+              <i className="fas fa-undo" /> Reset Pencarian
+            </button>
           </div>
         ) : (
           <div className="theme-table-wrapper">
@@ -217,7 +282,7 @@ export default function GuruLaporan() {
                 </tr>
               </thead>
               <tbody>
-                {laporanList.map((item, idx) => {
+                {filteredLaporanList.map((item, idx) => {
                   const fileUrl = getLaporanFileUrl(
                     item.file_laporan,
                     item.file_url
@@ -227,7 +292,7 @@ export default function GuruLaporan() {
                       <td>{idx + 1}</td>
                       <td>
                         <span className="badge-theme badge-green">
-                          {item.tanggal_laporan}
+                          {formatTanggalId(item.tanggal_laporan)}
                         </span>
                       </td>
                       <td className="fw-bold" style={{ color: '#065f46' }}>

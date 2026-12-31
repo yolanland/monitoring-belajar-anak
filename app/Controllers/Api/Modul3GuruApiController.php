@@ -3,6 +3,7 @@
 namespace App\Controllers\Api;
 
 use CodeIgniter\HTTP\ResponseInterface;
+use Dompdf\Dompdf;
 
 /**
  * Modul3GuruApiController
@@ -410,7 +411,7 @@ class Modul3GuruApiController extends Modul3BaseApiController
         $readiness         = $this->aspekModel->getReadinessSummary();
         $aspekList         = $this->aspekModel->getAllAspek(true, true);
         $indikatorPerAspek = $this->indikatorModel->getSelectableGroupedByAspek();
-        $periodeList       = $this->periodeModel->getAllPeriode(true);
+        $periodeList       = $this->periodeModel->getAllPeriode(false);
         $kelasSaya         = $this->getAssignedKelasList($idGuru);
 
         return $this->jsonSuccess([
@@ -907,6 +908,293 @@ class Modul3GuruApiController extends Modul3BaseApiController
             'timeline'   => $timeline,
             'total'      => count($timeline),
         ], 'Perbandingan perkembangan anak berhasil dimuat.');
+    }
+
+    /**
+     * Helper bersama untuk menyiapkan data ekspor PDF & Excel Penilaian SPK (7 Aspek 1–100).
+     *
+     * @return array{error?: ResponseInterface, anak?: array<string, mixed>, periodeLabel?: string, aspekList?: list<array<string, mixed>>, rows?: list<array<string, mixed>>, namaGuru?: string}
+     */
+    private function resolveExportSpkData(): array
+    {
+        $idGuru = $this->resolveValidGuruId();
+        if ($idGuru <= 0) {
+            return ['error' => $this->jsonError('Akun Guru tidak valid.', 401)];
+        }
+
+        $idAnak = (int) ($this->request->getGet('id_anak') ?? 0);
+        if ($idAnak <= 0) {
+            return ['error' => $this->jsonError('ID anak tidak valid.', 400)];
+        }
+
+        if (! $this->childExists($idAnak)) {
+            return ['error' => $this->jsonError('Data anak tidak ditemukan.', 404)];
+        }
+
+        if (! $this->guruHasStudentAccess($idGuru, $idAnak)) {
+            return ['error' => $this->jsonError('Anda tidak memiliki akses mengunduh penilaian anak di luar kelas Anda.', 403)];
+        }
+
+        $idPeriode = $this->request->getGet('id_periode') ? (int) $this->request->getGet('id_periode') : null;
+
+        $anak = $this->db->table('anak a')
+            ->select('a.id_anak, a.nama_anak, a.nomor_induk, a.nisn, a.id_kelas, k.nama_kelas')
+            ->join('kelas k', 'a.id_kelas = k.id_kelas', 'left')
+            ->where('a.id_anak', $idAnak)
+            ->get()
+            ->getRowArray();
+
+        $guruRow  = $this->db->table('guru')->select('nama')->where('id_guru', $idGuru)->get()->getRowArray();
+        $namaGuru = (string) ($guruRow['nama'] ?? 'Guru Kelas');
+
+        $periodeLabel = 'Semua Periode';
+        if ($idPeriode !== null && $idPeriode > 0) {
+            $pRow = $this->db->table('periode_penilaian')->where('id_periode', $idPeriode)->get()->getRowArray();
+            if ($pRow) {
+                $periodeLabel = (string) ($pRow['nama_periode'] ?? 'Periode Terpilih');
+            }
+        }
+
+        $aspekList = $this->db->table('ref_aspek_perkembangan')
+            ->select('id_aspek, kode_aspek, nama_aspek, urutan')
+            ->where('is_wajib', 1)
+            ->where('is_active', 1)
+            ->orderBy('urutan', 'ASC')
+            ->orderBy('id_aspek', 'ASC')
+            ->get()
+            ->getResultArray();
+
+        $rows = $this->penilaianModel->getListByFilter([
+            'id_guru_akses' => $idGuru,
+            'id_anak'       => $idAnak,
+            'id_periode'    => $idPeriode ?: null,
+        ], true);
+
+        // Urutkan kronologis dari tanggal paling awal ke terbaru untuk laporan cetak
+        usort($rows, static function (array $a, array $b): int {
+            $cmpDate = strcmp((string) ($a['tanggal_nilai'] ?? ''), (string) ($b['tanggal_nilai'] ?? ''));
+            if ($cmpDate !== 0) {
+                return $cmpDate;
+            }
+            return ((int) ($a['id_penilaian'] ?? 0)) <=> ((int) ($b['id_penilaian'] ?? 0));
+        });
+
+        return [
+            'anak'         => $anak ?: [],
+            'periodeLabel' => $periodeLabel,
+            'aspekList'    => $aspekList,
+            'rows'         => $rows,
+            'namaGuru'     => $namaGuru,
+        ];
+    }
+
+    /**
+     * GET /api/guru/modul3/penilaian/export-excel
+     */
+    public function penilaianExportExcel(): ResponseInterface
+    {
+        $resolved = $this->resolveExportSpkData();
+        if (isset($resolved['error'])) {
+            return $resolved['error'];
+        }
+
+        $anak         = $resolved['anak'];
+        $periodeLabel = $resolved['periodeLabel'];
+        $aspekList    = $resolved['aspekList'];
+        $rows         = $resolved['rows'];
+        $namaGuru     = $resolved['namaGuru'];
+
+        $totalCols = 6 + count($aspekList);
+        $e         = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+            . 'table { border-collapse: collapse; font-family: Arial, sans-serif; font-size: 11pt; }'
+            . 'th, td { border: 1px solid #333; padding: 6px 8px; vertical-align: middle; }'
+            . 'th { background-color: #065f46; color: #ffffff; font-weight: bold; text-align: center; }'
+            . '.meta td { border: none; padding: 3px 6px; }'
+            . '</style></head><body>';
+
+        $html .= '<table border="1" cellpadding="6">';
+        $html .= '<tr><th colspan="' . $totalCols . '" style="font-size:14pt; background:#065f46; color:#ffffff; text-align:center;">'
+            . 'REKAP PENILAIAN SPK (7 ASPEK PERKEMBANGAN ANAK) — TKA PAUDQU NURUL YAQIN'
+            . '</th></tr>';
+        $html .= '<tr><td colspan="2"><b>Nama Anak</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($anak['nama_anak'] ?? '-') . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Nomor Induk / NISN</b></td><td colspan="' . ($totalCols - 2) . '">' . $e(($anak['nomor_induk'] ?? '-') . (! empty($anak['nisn']) ? ' / ' . $anak['nisn'] : '')) . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Kelas</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($anak['nama_kelas'] ?? '-') . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Periode</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($periodeLabel) . '</td></tr>';
+        $html .= '<tr><td colspan="2"><b>Guru Pengampu</b></td><td colspan="' . ($totalCols - 2) . '">' . $e($namaGuru) . '</td></tr>';
+        $html .= '<tr><td colspan="' . $totalCols . '"></td></tr>';
+
+        $html .= '<tr>';
+        $html .= '<th>No</th><th>Tanggal</th><th>Periode</th><th>Versi</th>';
+        foreach ($aspekList as $asp) {
+            $html .= '<th>' . $e($asp['nama_aspek']) . '</th>';
+        }
+        $html .= '<th>Rata-rata</th><th>Catatan Umum</th>';
+        $html .= '</tr>';
+
+        if (empty($rows)) {
+            $html .= '<tr><td colspan="' . $totalCols . '" align="center">Belum ada data penilaian SPK pada periode yang dipilih.</td></tr>';
+        } else {
+            foreach ($rows as $idx => $r) {
+                $scoreMap = [];
+                $sum      = 0;
+                $cnt      = 0;
+                foreach ($r['details'] ?? [] as $d) {
+                    $scoreMap[(int) $d['id_aspek']] = (int) $d['nilai'];
+                    $sum += (int) $d['nilai'];
+                    $cnt++;
+                }
+                $avg = $cnt > 0 ? number_format($sum / $cnt, 1) : '-';
+                $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+
+                $html .= '<tr>';
+                $html .= '<td align="center">' . ($idx + 1) . '</td>';
+                $html .= '<td align="center">' . $e($tgl) . '</td>';
+                $html .= '<td>' . $e($r['nama_periode'] ?? '-') . '</td>';
+                $html .= '<td align="center">v' . (int) ($r['versi'] ?? 1) . '</td>';
+                foreach ($aspekList as $asp) {
+                    $val = $scoreMap[(int) $asp['id_aspek']] ?? '-';
+                    $html .= '<td align="center">' . $e($val) . '</td>';
+                }
+                $html .= '<td align="center"><b>' . $e($avg) . '</b></td>';
+                $html .= '<td>' . $e($r['catatan_umum'] ?? '-') . '</td>';
+                $html .= '</tr>';
+            }
+        }
+
+        $html .= '</table></body></html>';
+
+        $safeNama = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename = 'Rekap_Penilaian_SPK_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.xls';
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'application/vnd.ms-excel; charset=UTF-8')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setHeader('Cache-Control', 'max-age=0')
+            ->setBody("\xEF\xBB\xBF" . $html);
+    }
+
+    /**
+     * GET /api/guru/modul3/penilaian/export-pdf
+     */
+    public function penilaianExportPdf(): ResponseInterface
+    {
+        $resolved = $this->resolveExportSpkData();
+        if (isset($resolved['error'])) {
+            return $resolved['error'];
+        }
+
+        $anak         = $resolved['anak'];
+        $periodeLabel = $resolved['periodeLabel'];
+        $aspekList    = $resolved['aspekList'];
+        $rows         = $resolved['rows'];
+        $namaGuru     = $resolved['namaGuru'];
+
+        $totalCols = 6 + count($aspekList);
+        $e         = static fn ($v): string => htmlspecialchars((string) ($v ?? ''), ENT_QUOTES, 'UTF-8');
+
+        $html = '<!DOCTYPE html><html><head><meta charset="UTF-8"><style>'
+            . 'body { font-family: DejaVu Sans, sans-serif; font-size: 10px; color: #1f2937; }'
+            . '.header { text-align: center; border-bottom: 2px solid #065f46; padding-bottom: 8px; margin-bottom: 12px; }'
+            . '.header h2 { margin: 0 0 3px 0; font-size: 14px; color: #065f46; }'
+            . '.header p { margin: 0; font-size: 10px; color: #4b5563; }'
+            . '.info-table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }'
+            . '.info-table td { border: none; padding: 3px 4px; font-size: 10px; }'
+            . '.data-table { width: 100%; border-collapse: collapse; }'
+            . '.data-table th, .data-table td { border: 1px solid #cbd5e1; padding: 5px 6px; vertical-align: middle; }'
+            . '.data-table th { background: #065f46; color: #ffffff; font-weight: bold; text-align: center; font-size: 9.5px; }'
+            . '.data-table tr:nth-child(even) td { background: #f8fafc; }'
+            . '.text-center { text-align: center; }'
+            . '.fw-bold { font-weight: bold; }'
+            . '.footer-sign { margin-top: 24px; width: 100%; border-collapse: collapse; }'
+            . '.footer-sign td { border: none; vertical-align: top; }'
+            . '</style></head><body>';
+
+        $html .= '<div class="header">'
+            . '<h2>REKAP PENILAIAN SPK (7 ASPEK PERKEMBANGAN ANAK)</h2>'
+            . '<p>TKA PAUDQU Nurul Yaqin — Skala Skor Penilaian 1–100</p>'
+            . '</div>';
+
+        $html .= '<table class="info-table">'
+            . '<tr>'
+            . '<td style="width:15%;"><b>Nama Anak</b></td><td style="width:35%;">: ' . $e($anak['nama_anak'] ?? '-') . '</td>'
+            . '<td style="width:15%;"><b>Periode</b></td><td style="width:35%;">: ' . $e($periodeLabel) . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td><b>Kelas</b></td><td>: ' . $e($anak['nama_kelas'] ?? '-') . '</td>'
+            . '<td><b>Tanggal Cetak</b></td><td>: ' . $e(date('d-m-Y')) . '</td>'
+            . '</tr>'
+            . '<tr>'
+            . '<td><b>NIS / NISN</b></td><td>: ' . $e(($anak['nomor_induk'] ?? '-') . (! empty($anak['nisn']) ? ' / ' . $anak['nisn'] : '')) . '</td>'
+            . '<td><b>Guru Pengampu</b></td><td>: ' . $e($namaGuru) . '</td>'
+            . '</tr>'
+            . '</table>';
+
+        $html .= '<table class="data-table"><thead><tr>';
+        $html .= '<th style="width:28px;">No</th><th style="width:68px;">Tanggal</th><th style="width:110px;">Periode</th><th style="width:36px;">Versi</th>';
+        foreach ($aspekList as $asp) {
+            $html .= '<th>' . $e($asp['nama_aspek']) . '</th>';
+        }
+        $html .= '<th style="width:52px;">Rata-rata</th><th style="width:150px;">Catatan Umum</th>';
+        $html .= '</tr></thead><tbody>';
+
+        if (empty($rows)) {
+            $html .= '<tr><td colspan="' . $totalCols . '" class="text-center">Belum ada data penilaian SPK pada periode yang dipilih.</td></tr>';
+        } else {
+            foreach ($rows as $idx => $r) {
+                $scoreMap = [];
+                $sum      = 0;
+                $cnt      = 0;
+                foreach ($r['details'] ?? [] as $d) {
+                    $scoreMap[(int) $d['id_aspek']] = (int) $d['nilai'];
+                    $sum += (int) $d['nilai'];
+                    $cnt++;
+                }
+                $avg = $cnt > 0 ? number_format($sum / $cnt, 1) : '-';
+                $tgl = ! empty($r['tanggal_nilai']) ? date('d-m-Y', strtotime((string) $r['tanggal_nilai'])) : '-';
+
+                $html .= '<tr>';
+                $html .= '<td class="text-center">' . ($idx + 1) . '</td>';
+                $html .= '<td class="text-center">' . $e($tgl) . '</td>';
+                $html .= '<td>' . $e($r['nama_periode'] ?? '-') . '</td>';
+                $html .= '<td class="text-center">v' . (int) ($r['versi'] ?? 1) . '</td>';
+                foreach ($aspekList as $asp) {
+                    $val = $scoreMap[(int) $asp['id_aspek']] ?? '-';
+                    $html .= '<td class="text-center">' . $e($val) . '</td>';
+                }
+                $html .= '<td class="text-center fw-bold">' . $e($avg) . '</td>';
+                $html .= '<td>' . $e($r['catatan_umum'] ?? '-') . '</td>';
+                $html .= '</tr>';
+            }
+        }
+
+        $html .= '</tbody></table>';
+
+        $html .= '<table class="footer-sign"><tr>'
+            . '<td style="width:65%;"></td>'
+            . '<td style="width:35%; text-align:center;">'
+            . 'Guru Kelas,<br><br><br><br>'
+            . '<b>' . $e($namaGuru) . '</b>'
+            . '</td>'
+            . '</tr></table>';
+
+        $html .= '</body></html>';
+
+        $dompdf = new Dompdf();
+        $dompdf->loadHtml($html);
+        $dompdf->setPaper('A4', 'landscape');
+        $dompdf->render();
+
+        $safeNama = preg_replace('/[^A-Za-z0-9_\-]/', '_', (string) ($anak['nama_anak'] ?? 'Anak'));
+        $filename = 'Rekap_Penilaian_SPK_' . trim((string) $safeNama, '_') . '_' . date('Ymd') . '.pdf';
+
+        return $this->response
+            ->setStatusCode(200)
+            ->setHeader('Content-Type', 'application/pdf')
+            ->setHeader('Content-Disposition', 'attachment; filename="' . $filename . '"')
+            ->setBody($dompdf->output());
     }
 }
 

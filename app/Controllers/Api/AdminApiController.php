@@ -5,9 +5,11 @@ namespace App\Controllers\Api;
 use App\Controllers\BaseController;
 use App\Filters\ApiAuthFilter;
 use App\Models\AnakModel;
+use App\Models\AnakTahunAjaranModel;
 use App\Models\GuruModel;
 use App\Models\KelasModel;
 use App\Models\OrangTuaModel;
+use App\Models\PasswordResetRequestModel;
 use CodeIgniter\Database\BaseConnection;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -17,15 +19,17 @@ class AdminApiController extends BaseController
     protected GuruModel $guruModel;
     protected OrangTuaModel $orangtuaModel;
     protected AnakModel $anakModel;
+    protected AnakTahunAjaranModel $anakTahunModel;
     protected KelasModel $kelasModel;
 
     public function __construct()
     {
-        $this->db            = \Config\Database::connect();
-        $this->guruModel     = new GuruModel();
-        $this->orangtuaModel = new OrangTuaModel();
-        $this->anakModel     = new AnakModel();
-        $this->kelasModel    = new KelasModel();
+        $this->db             = \Config\Database::connect();
+        $this->guruModel      = new GuruModel();
+        $this->orangtuaModel  = new OrangTuaModel();
+        $this->anakModel      = new AnakModel();
+        $this->anakTahunModel = new AnakTahunAjaranModel();
+        $this->kelasModel     = new KelasModel();
     }
 
     private function getInput(): array
@@ -69,13 +73,15 @@ class AdminApiController extends BaseController
         if ($user) {
             $foto             = ! empty($user['foto']) ? $user['foto'] : 'default-avatar.jpg';
             $user['foto']     = $foto;
-            $user['foto_url'] = base_url('assets/img/' . $foto);
+            $user['foto_url'] = base_url('assets/img/' . rawurlencode($foto));
+            $user['no_hp']    = (string) ($user['no_hp'] ?? '');
         }
 
         return $user ?? [
             'id_admin' => $userId,
             'nama'     => $curr['nama'] ?? 'Admin',
             'username' => $username ?? 'admin',
+            'no_hp'    => '',
             'email'    => '',
             'foto'     => 'default-avatar.jpg',
             'foto_url' => base_url('assets/img/default-avatar.jpg'),
@@ -94,17 +100,19 @@ class AdminApiController extends BaseController
         $jumlahOrtu    = (int) ($this->db->query('SELECT COUNT(*) AS total FROM orang_tua')->getRowArray()['total'] ?? 0);
         $jumlahAnak    = (int) ($this->db->query('SELECT COUNT(*) AS total FROM anak')->getRowArray()['total'] ?? 0);
         $jumlahKelas   = (int) ($this->db->query('SELECT COUNT(*) AS total FROM kelas')->getRowArray()['total'] ?? 0);
-        $jumlahLaporan  = (int) ($this->db->query('SELECT COUNT(*) AS total FROM laporan')->getRowArray()['total'] ?? 0);
-        $jumlahKegiatan = (int) ($this->db->query('SELECT COUNT(*) AS total FROM kegiatan WHERE is_active = 1')->getRowArray()['total'] ?? 0);
+        $jumlahLaporan         = (int) ($this->db->query('SELECT COUNT(*) AS total FROM laporan')->getRowArray()['total'] ?? 0);
+        $jumlahKegiatan        = (int) ($this->db->query('SELECT COUNT(*) AS total FROM kegiatan WHERE is_active = 1')->getRowArray()['total'] ?? 0);
+        $pendingPasswordResets = (new PasswordResetRequestModel($this->db))->countPending();
 
         $data = [
-            'jumlahGuru'     => $jumlahGuru,
-            'jumlahOrtu'     => $jumlahOrtu,
-            'jumlahAnak'     => $jumlahAnak,
-            'jumlahKelas'    => $jumlahKelas,
-            'jumlahLaporan'  => $jumlahLaporan,
-            'jumlahKegiatan' => $jumlahKegiatan,
-            'admin'          => $admin,
+            'jumlahGuru'            => $jumlahGuru,
+            'jumlahOrtu'            => $jumlahOrtu,
+            'jumlahAnak'            => $jumlahAnak,
+            'jumlahKelas'           => $jumlahKelas,
+            'jumlahLaporan'         => $jumlahLaporan,
+            'jumlahKegiatan'        => $jumlahKegiatan,
+            'pendingPasswordResets' => $pendingPasswordResets,
+            'admin'                 => $admin,
         ];
 
         return $this->response->setStatusCode(200)->setJSON(array_merge([
@@ -690,17 +698,68 @@ class AdminApiController extends BaseController
      */
     public function anakIndex(): ResponseInterface
     {
-        $cari      = trim((string) ($this->request->getGet('cari') ?? ''));
-        $id_kelas  = (int) ($this->request->getGet('id_kelas') ?? 0);
-        $status    = trim((string) ($this->request->getGet('status') ?? ''));
-        $anak_list = $this->anakModel->getAnakWithRelations(
+        $cari        = trim((string) ($this->request->getGet('cari') ?? ''));
+        $id_kelas    = (int) ($this->request->getGet('id_kelas') ?? 0);
+        $status      = trim((string) ($this->request->getGet('status') ?? ''));
+        $tahunAjaran = trim((string) ($this->request->getGet('tahun_ajaran') ?? ''));
+        $anak_list   = $this->anakModel->getAnakWithRelations(
             $cari,
             $id_kelas > 0 ? $id_kelas : null,
-            $status !== '' ? $status : null
+            $status !== '' ? $status : null,
+            $tahunAjaran !== '' ? $tahunAjaran : null
         );
 
         $kelas_list = $this->db->query('SELECT * FROM kelas ORDER BY nama_kelas ASC')->getResultArray();
         $ortu_list  = $this->db->query('SELECT * FROM orang_tua ORDER BY nama_ortu ASC')->getResultArray();
+
+        // Kumpulkan daftar Tahun Ajaran yang tersedia (gabungan periode_penilaian & anak)
+        $tahunSet = [];
+        if ($this->db->tableExists('periode_penilaian')) {
+            $pYears = $this->db->table('periode_penilaian')->select('tahun_ajaran')->distinct()->get()->getResultArray();
+            foreach ($pYears as $py) {
+                $t = trim((string) ($py['tahun_ajaran'] ?? ''));
+                if ($t !== '') {
+                    $tahunSet[$t] = 0;
+                }
+            }
+        }
+        if ($this->db->tableExists('anak_tahun_ajaran')) {
+            $ataYears = $this->db->table('anak_tahun_ajaran')
+                ->select('tahun_ajaran, COUNT(DISTINCT id_anak) AS jml')
+                ->where('tahun_ajaran IS NOT NULL', null, false)
+                ->where('tahun_ajaran !=', '')
+                ->groupBy('tahun_ajaran')
+                ->get()
+                ->getResultArray();
+            foreach ($ataYears as $ay) {
+                $t = trim((string) ($ay['tahun_ajaran'] ?? ''));
+                if ($t !== '') {
+                    $tahunSet[$t] = (int) $ay['jml'];
+                }
+            }
+        } elseif ($this->db->fieldExists('tahun_ajaran_masuk', 'anak')) {
+            $aYears = $this->db->table('anak')
+                ->select('tahun_ajaran_masuk, COUNT(*) AS jml')
+                ->where('tahun_ajaran_masuk IS NOT NULL', null, false)
+                ->where('tahun_ajaran_masuk !=', '')
+                ->groupBy('tahun_ajaran_masuk')
+                ->get()
+                ->getResultArray();
+            foreach ($aYears as $ay) {
+                $t = trim((string) ($ay['tahun_ajaran_masuk'] ?? ''));
+                if ($t !== '') {
+                    $tahunSet[$t] = (int) $ay['jml'];
+                }
+            }
+        }
+        krsort($tahunSet);
+        $tahun_ajaran_list = [];
+        foreach ($tahunSet as $th => $cnt) {
+            $tahun_ajaran_list[] = [
+                'tahun_ajaran' => $th,
+                'jumlah_anak'  => $cnt,
+            ];
+        }
 
         // Summary counts by status
         $totalAnak  = (int) ($this->db->query('SELECT COUNT(*) AS c FROM anak')->getRowArray()['c'] ?? 0);
@@ -709,13 +768,14 @@ class AdminApiController extends BaseController
         $keluarAnak = (int) ($this->db->query("SELECT COUNT(*) AS c FROM anak WHERE status = 'keluar'")->getRowArray()['c'] ?? 0);
 
         return $this->response->setStatusCode(200)->setJSON([
-            'status'     => 'success',
-            'data'       => $anak_list,
-            'anak'       => $anak_list,
-            'anak_list'  => $anak_list,
-            'kelas_list' => $kelas_list,
-            'ortu_list'  => $ortu_list,
-            'summary'    => [
+            'status'            => 'success',
+            'data'              => $anak_list,
+            'anak'              => $anak_list,
+            'anak_list'         => $anak_list,
+            'kelas_list'        => $kelas_list,
+            'ortu_list'         => $ortu_list,
+            'tahun_ajaran_list' => $tahun_ajaran_list,
+            'summary'           => [
                 'total'  => $totalAnak,
                 'aktif'  => $aktifAnak,
                 'lulus'  => $lulusAnak,
@@ -845,14 +905,30 @@ class AdminApiController extends BaseController
             'id_ortu'        => $id_ortu,
             'foto'           => $foto_name,
         ];
+        if ($this->db->fieldExists('tahun_ajaran_masuk', 'anak')) {
+            $ta = trim((string) ($input['tahun_ajaran_masuk'] ?? ''));
+            $insertData['tahun_ajaran_masuk'] = $ta !== '' ? $ta : null;
+        }
+        if ($this->db->fieldExists('program_tk', 'anak')) {
+            $prog = strtolower(trim((string) ($input['program_tk'] ?? '1_tahun')));
+            $insertData['program_tk'] = in_array($prog, ['1_tahun', '2_tahun'], true) ? $prog : '1_tahun';
+        }
 
         $ok = $this->db->table('anak')->insert($insertData);
 
         if ($ok) {
+            $newAnakId = (int) $this->db->insertID();
+            $this->anakTahunModel->recordInitialYear(
+                $newAnakId,
+                (string) ($insertData['tahun_ajaran_masuk'] ?? ''),
+                ! empty($id_kelas) ? (int) $id_kelas : null,
+                (string) ($insertData['status'] ?? 'aktif')
+            );
+
             return $this->response->setStatusCode(201)->setJSON([
                 'status'  => 'success',
                 'message' => 'Data anak berhasil ditambahkan',
-                'id_anak' => (int) $this->db->insertID(),
+                'id_anak' => $newAnakId,
             ]);
         }
 
@@ -1003,12 +1079,27 @@ class AdminApiController extends BaseController
             'id_ortu'        => $id_ortu,
             'foto'           => $foto_name,
         ];
+        if ($this->db->fieldExists('tahun_ajaran_masuk', 'anak')) {
+            $ta = trim((string) ($input['tahun_ajaran_masuk'] ?? ($existing['tahun_ajaran_masuk'] ?? '')));
+            $updateData['tahun_ajaran_masuk'] = $ta !== '' ? $ta : null;
+        }
+        if ($this->db->fieldExists('program_tk', 'anak')) {
+            $prog = strtolower(trim((string) ($input['program_tk'] ?? ($existing['program_tk'] ?? '1_tahun'))));
+            $updateData['program_tk'] = in_array($prog, ['1_tahun', '2_tahun'], true) ? $prog : '1_tahun';
+        }
         if ($hashed_password !== null) {
             $updateData['password'] = $hashed_password;
         }
 
         $ok = $this->db->table('anak')->where('id_anak', $id_anak)->update($updateData);
         if ($ok) {
+            $this->anakTahunModel->syncCurrentYearOnUpdate(
+                $id_anak,
+                $updateData['tahun_ajaran_masuk'] ?? null,
+                ! empty($id_kelas) ? (int) $id_kelas : null,
+                (string) ($updateData['status'] ?? 'aktif')
+            );
+
             return $this->response->setStatusCode(200)->setJSON([
                 'status'  => 'success',
                 'message' => 'Data anak berhasil diperbarui',
@@ -1101,6 +1192,7 @@ class AdminApiController extends BaseController
         }
 
         $this->db->table('anak')->where('id_anak', $id_anak)->update(['status' => $status]);
+        $this->anakTahunModel->syncStatusChange($id_anak, $status);
 
         $statusLabels = [
             'aktif'  => 'Aktif',
@@ -1115,6 +1207,40 @@ class AdminApiController extends BaseController
                 'id_anak' => $id_anak,
                 'status'  => $status,
             ],
+        ]);
+    }
+
+    /**
+     * POST /api/admin/anak/(:num)/lanjut-tahun-kedua
+     * Melanjutkan siswa Program 2 Tahun ke Tahun Ajaran Kedua (A → B, atau B → tetap B).
+     */
+    public function anakLanjutTahunKedua($id = null): ResponseInterface
+    {
+        $id_anak = (int) ($id ?: $this->request->getGet('id'));
+        if (! $id_anak) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'ID anak tidak valid',
+            ]);
+        }
+
+        $input           = $this->getInput();
+        $tahunAjaranBaru = trim((string) ($input['tahun_ajaran_baru'] ?? $input['tahun_ajaran'] ?? ''));
+        $idKelasBaru     = (int) ($input['id_kelas_baru'] ?? $input['id_kelas'] ?? 0);
+        $catatan         = isset($input['catatan']) ? (string) $input['catatan'] : null;
+
+        $res = $this->anakTahunModel->promoteToSecondYear($id_anak, $tahunAjaranBaru, $idKelasBaru, $catatan);
+        if (! $res['success']) {
+            return $this->response->setStatusCode((int) ($res['code'] ?? 422))->setJSON([
+                'status'  => 'error',
+                'message' => $res['message'],
+            ]);
+        }
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'status'  => 'success',
+            'message' => $res['message'],
+            'data'    => $res['data'] ?? [],
         ]);
     }
 
@@ -1449,16 +1575,24 @@ class AdminApiController extends BaseController
             $file = $this->request->getFile('foto');
             if ($file && $file->isValid() && ! $file->hasMoved() && $file->getName() !== '') {
                 $ext   = strtolower($file->getClientExtension());
-                $valid = ['jpg', 'jpeg', 'png', 'gif'];
+                $valid = ['jpg', 'jpeg', 'png', 'gif', 'webp'];
 
                 if (! in_array($ext, $valid, true)) {
                     return $this->response->setStatusCode(400)->setJSON([
                         'status'  => 'error',
-                        'message' => 'Format foto tidak valid',
+                        'message' => 'Format foto tidak valid (gunakan JPG, PNG, GIF, atau WEBP)',
                     ]);
                 }
 
-                $foto      = time() . '_' . $file->getClientName();
+                if ($file->getSize() > 2 * 1024 * 1024) {
+                    return $this->response->setStatusCode(400)->setJSON([
+                        'status'  => 'error',
+                        'message' => 'Ukuran foto maksimal 2MB',
+                    ]);
+                }
+
+                $fotoLama  = (string) ($admin['foto'] ?? '');
+                $foto      = 'admin_' . time() . '_' . uniqid() . '.' . $ext;
                 $targetDir = FCPATH . 'assets/img/';
                 if (! is_dir($targetDir)) {
                     mkdir($targetDir, 0775, true);
@@ -1473,6 +1607,16 @@ class AdminApiController extends BaseController
                     @copy($targetDir . $foto, $rootTargetDir . $foto);
                 }
 
+                // Hapus foto lama jika bukan default avatar
+                if ($fotoLama !== '' && $fotoLama !== 'default-avatar.jpg' && $fotoLama !== $foto) {
+                    if (file_exists($targetDir . $fotoLama)) {
+                        @unlink($targetDir . $fotoLama);
+                    }
+                    if (file_exists($rootTargetDir . $fotoLama)) {
+                        @unlink($rootTargetDir . $fotoLama);
+                    }
+                }
+
                 $this->db->query('UPDATE admin SET foto = ? WHERE id_admin = ?', [$foto, $id_admin]);
                 try {
                     session()->set('user_foto', $foto);
@@ -1483,7 +1627,7 @@ class AdminApiController extends BaseController
                     'status'   => 'success',
                     'message'  => 'Foto berhasil diperbarui',
                     'foto'     => $foto,
-                    'foto_url' => base_url('assets/img/' . $foto),
+                    'foto_url' => base_url('assets/img/' . rawurlencode($foto)),
                 ]);
             }
 
@@ -1496,7 +1640,7 @@ class AdminApiController extends BaseController
         if ($aksi === 'akun') {
             $nama  = trim((string) ($input['nama'] ?? $admin['nama'] ?? ''));
             $user  = trim((string) ($input['username'] ?? $admin['username'] ?? ''));
-            $email = trim((string) ($input['email'] ?? $admin['email'] ?? ''));
+            $noHp  = trim((string) ($input['no_hp'] ?? $admin['no_hp'] ?? ''));
 
             if ($nama === '' || $user === '') {
                 return $this->response->setStatusCode(400)->setJSON([
@@ -1505,10 +1649,15 @@ class AdminApiController extends BaseController
                 ]);
             }
 
-            $this->db->query(
-                'UPDATE admin SET nama = ?, username = ?, email = ? WHERE id_admin = ?',
-                [$nama, $user, $email, $id_admin]
-            );
+            $updateAdmin = [
+                'nama'     => $nama,
+                'username' => $user,
+            ];
+            if ($this->db->fieldExists('no_hp', 'admin')) {
+                $updateAdmin['no_hp'] = $noHp !== '' ? $noHp : null;
+            }
+
+            $this->db->table('admin')->where('id_admin', $id_admin)->update($updateAdmin);
 
             try {
                 session()->set([
@@ -1555,6 +1704,94 @@ class AdminApiController extends BaseController
         return $this->response->setStatusCode(400)->setJSON([
             'status'  => 'error',
             'message' => 'Aksi pengaturan tidak valid',
+        ]);
+    }
+
+    // ─── PERMINTAAN RESET PASSWORD (OPSI B: ADMIN-ASSISTED RESET) ────────────
+
+    /**
+     * GET /api/admin/password-resets
+     */
+    public function passwordResetsIndex(): ResponseInterface
+    {
+        $status = $this->request->getGet('status');
+        $model  = new PasswordResetRequestModel($this->db);
+        $result = $model->getListForAdmin($status !== null ? (string) $status : null);
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'status'   => 'success',
+            'requests' => $result['requests'],
+            'counts'   => $result['counts'],
+            'data'     => $result,
+        ]);
+    }
+
+    /**
+     * POST /api/admin/password-resets/(:num)/approve
+     */
+    public function passwordResetApprove($id = null): ResponseInterface
+    {
+        $idRequest = (int) $id;
+        if ($idRequest <= 0) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'ID permintaan reset password tidak valid.',
+            ]);
+        }
+
+        $admin   = $this->getCurrentAdmin();
+        $idAdmin = (int) ($admin['id_admin'] ?? 0);
+        $input   = $this->getInput();
+        $catatan = isset($input['catatan_admin']) ? (string) $input['catatan_admin'] : null;
+
+        $model = new PasswordResetRequestModel($this->db);
+        $res   = $model->approveRequest($idRequest, $idAdmin, $catatan);
+
+        if (! $res['success']) {
+            return $this->response->setStatusCode((int) ($res['code'] ?? 422))->setJSON([
+                'status'  => 'error',
+                'message' => $res['message'],
+            ]);
+        }
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'status'  => 'success',
+            'message' => $res['message'],
+            'data'    => $res['data'] ?? [],
+        ]);
+    }
+
+    /**
+     * POST /api/admin/password-resets/(:num)/reject
+     */
+    public function passwordResetReject($id = null): ResponseInterface
+    {
+        $idRequest = (int) $id;
+        if ($idRequest <= 0) {
+            return $this->response->setStatusCode(400)->setJSON([
+                'status'  => 'error',
+                'message' => 'ID permintaan reset password tidak valid.',
+            ]);
+        }
+
+        $admin   = $this->getCurrentAdmin();
+        $idAdmin = (int) ($admin['id_admin'] ?? 0);
+        $input   = $this->getInput();
+        $catatan = isset($input['catatan_admin']) ? (string) $input['catatan_admin'] : null;
+
+        $model = new PasswordResetRequestModel($this->db);
+        $res   = $model->rejectRequest($idRequest, $idAdmin, $catatan);
+
+        if (! $res['success']) {
+            return $this->response->setStatusCode((int) ($res['code'] ?? 422))->setJSON([
+                'status'  => 'error',
+                'message' => $res['message'],
+            ]);
+        }
+
+        return $this->response->setStatusCode(200)->setJSON([
+            'status'  => 'success',
+            'message' => $res['message'],
         ]);
     }
 }

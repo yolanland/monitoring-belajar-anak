@@ -93,19 +93,9 @@ export default function GuruDashboard() {
         <div>
           <h2>Selamat Datang, {user?.nama || 'Guru'}! 🌟</h2>
           <p>
-            Pantau dan input perkembangan nilai Umum, IQRO, ABACAGA, serta
-            tugas dan laporan anak didik Anda.
+            Pantau perkembangan 7 aspek, IQRO, ABACAGA, penilaian tambahan,
+            rekomendasi kegiatan, serta tugas dan laporan anak didik Anda.
           </p>
-        </div>
-        <div className="d-flex gap-2 flex-wrap">
-          <Link to="/guru/penilaian" className="btn-theme btn-theme-orange">
-            <i className="fas fa-plus-circle" />
-            <span>Input Penilaian</span>
-          </Link>
-          <Link to="/guru/tugas-anak" className="btn-theme btn-theme-outline">
-            <i className="fas fa-tasks" />
-            <span>Buat Tugas</span>
-          </Link>
         </div>
       </div>
 

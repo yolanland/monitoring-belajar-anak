@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../services/api';
 import { AlertMessage, LoadingState, EmptyState, formatWaktuId } from '../ModulHelpers';
 import { StatusKonfigurasiBadge } from './SpkStatusBadges';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 const INITIAL_CRITERIA_FORM = {
   kode_kriteria: '',
@@ -18,6 +19,8 @@ const INITIAL_CRITERIA_FORM = {
 
 export default function SpkKonfigurasiTab({
   periodeList = [],
+  apiPrefix = '/guru/modul5',
+  readOnly = false,
   onConfigChanged,
   onNavigateTab,
 }) {
@@ -59,7 +62,7 @@ export default function SpkKonfigurasiTab({
       setLoading(true);
       setError('');
       try {
-        const res = await api.get('/guru/modul5/konfigurasi');
+        const res = await api.get(`${apiPrefix}/konfigurasi`);
         const list = res.konfigurasi || [];
         setConfigs(list);
 
@@ -243,9 +246,13 @@ export default function SpkKonfigurasiTab({
   };
 
   const handleDeleteKriteria = async (kriteria) => {
-    if (!window.confirm(`Hapus kriteria "${kriteria.nama_kriteria}" (${kriteria.kode_kriteria})?`)) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Hapus Kriteria SAW?',
+      text: `Hapus kriteria "${kriteria.nama_kriteria}" (${kriteria.kode_kriteria})?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setSubmitting(true);
     setError('');
     setSuccess('');
@@ -263,13 +270,14 @@ export default function SpkKonfigurasiTab({
 
   const handleValidateAndActivate = async () => {
     if (!activeConfig) return;
-    if (
-      !window.confirm(
-        `Validasi dan aktifkan versi "${activeConfig.kode_versi} — ${activeConfig.nama_konfigurasi}" untuk perhitungan SAW?\n\nVersi tervalidasi sebelumnya (jika ada) akan otomatis dinonaktifkan secara aman tanpa menghapus riwayat.`
-      )
-    ) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Validasi & Aktifkan Konfigurasi?',
+      text: `Validasi dan aktifkan versi "${activeConfig.kode_versi} — ${activeConfig.nama_konfigurasi}" untuk perhitungan SAW?\n\nVersi tervalidasi sebelumnya (jika ada) akan otomatis dinonaktifkan secara aman tanpa menghapus riwayat.`,
+      icon: 'question',
+      confirmText: 'Ya, Validasi & Aktifkan',
+      confirmVariant: 'green',
+    });
+    if (!ok) return;
     setSubmitting(true);
     setError('');
     setSuccess('');
@@ -289,10 +297,11 @@ export default function SpkKonfigurasiTab({
 
   const totalBobot = Number(activeConfig?.total_bobot_aktif || 0);
   const isBobotPas = Boolean(activeConfig?.bobot_valid);
-  const isTerkunci = Boolean(activeConfig?.terkunci_riwayat);
+  const isTerkunci = readOnly || Boolean(activeConfig?.terkunci_riwayat);
   const isDraft = activeConfig?.status_validasi === 'draft';
   const isValidatedActive =
-    activeConfig?.status_validasi === 'tervalidasi' && Number(activeConfig?.is_active) === 1;
+    readOnly ||
+    (activeConfig?.status_validasi === 'tervalidasi' && Number(activeConfig?.is_active) === 1);
 
   return (
     <div className="d-flex flex-column gap-4">
@@ -408,7 +417,19 @@ export default function SpkKonfigurasiTab({
       */}
 
       {/* DETAIL & EDITOR KONFIGURASI TERPILIH */}
-      {activeConfig && (
+      {loading ? (
+        <div className="theme-card">
+          <LoadingState label="Memuat konfigurasi kriteria & bobot SAW..." />
+        </div>
+      ) : !activeConfig ? (
+        <div className="theme-card">
+          <EmptyState
+            icon="fa-sliders-h"
+            title="Konfigurasi kriteria SAW belum tersedia"
+            desc="Belum ada konfigurasi kriteria dan bobot SAW yang aktif pada sistem."
+          />
+        </div>
+      ) : (
         <div className="theme-card">
           {/* HEADER DETAIL VERSI & PERINGATAN TERKUNCI (DISEMBUNYIKAN SEMENTARA SESUAI PERMINTAAN)
           <div className="theme-card-header">
@@ -581,9 +602,9 @@ export default function SpkKonfigurasiTab({
 
           {(activeConfig.kriteria || []).length === 0 ? (
             <EmptyState
-              icon="fas fa-list-ol"
-              title="Belum ada kriteria pada versi ini"
-              description="Tambahkan kriteria SAW (Benefit atau Cost) dengan total bobot aktif 100%."
+              icon="fa-list-ol"
+              title="Belum ada kriteria pada konfigurasi ini"
+              desc="Tambahkan kriteria SAW (Benefit atau Cost) dengan total bobot aktif 100%."
             />
           ) : (
             <div className="theme-table-wrapper mb-4">
@@ -688,15 +709,6 @@ export default function SpkKonfigurasiTab({
                         <li key={idx}>{alasan}</li>
                       ))}
                     </ul>
-                    {onNavigateTab && (
-                      <button
-                        type="button"
-                        className="btn-theme btn-theme-outline btn-sm-action mt-1"
-                        onClick={() => onNavigateTab('alternatif-pemetaan')}
-                      >
-                        <i className="fas fa-arrow-right" /> Lengkapi Pemetaan Skor & Nilai Alternatif
-                      </button>
-                    )}
                   </div>
                 )}
               </div>

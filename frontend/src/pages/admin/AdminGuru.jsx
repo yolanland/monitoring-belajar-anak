@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Layout from '../../components/Layout';
 import api, { getFotoUrl } from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function AdminGuru() {
   const [gurus, setGurus] = useState([]);
@@ -159,7 +160,13 @@ export default function AdminGuru() {
   };
 
   const handleDelete = async (g) => {
-    if (!window.confirm(`Hapus data guru "${g.nama}"?`)) return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Data Guru?',
+      text: `Apakah Anda yakin ingin menghapus data guru "${g.nama}"?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/admin/guru/${g.id_guru}`);
@@ -665,12 +672,6 @@ export default function AdminGuru() {
                   </div>
 
                   <div className="info-grid-cards">
-                    <div className="info-box-item">
-                      <div className="info-box-label">Username</div>
-                      <div className="info-box-value">
-                        {profileModal.guru.username}
-                      </div>
-                    </div>
                     <div className="info-box-item">
                       <div className="info-box-label">NIK</div>
                       <div className="info-box-value">

@@ -1,13 +1,23 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
 import {
   AlertMessage,
   LoadingState,
   EmptyState,
   KesulitanBadge,
-  StatusAktifBadge,
 } from '../../components/ModulHelpers';
+
+function SemesterBadge({ semester }) {
+  const isGenap = String(semester || '').toLowerCase() === 'genap';
+  return (
+    <span className={`badge-theme ${isGenap ? 'badge-orange' : 'badge-blue'}`}>
+      <i className={`fas ${isGenap ? 'fa-sun' : 'fa-calendar-day'} me-1`} />
+      {isGenap ? 'Semester Genap' : 'Semester Ganjil'}
+    </span>
+  );
+}
 
 const DEFAULT_7_ASPEK = [
   { id_aspek: 1, nama_aspek: 'Kognitif', kode_aspek: 'kognitif' },
@@ -27,43 +37,114 @@ export default function AdminKegiatan() {
 
   // Data states
   const [kegiatanList, setKegiatanList] = useState([]);
+  const [allMasterKegiatan, setAllMasterKegiatan] = useState([]);
   const [aspekList, setAspekList] = useState(DEFAULT_7_ASPEK);
   const [indikatorList, setIndikatorList] = useState([]);
   const [periodeList, setPeriodeList] = useState([]);
 
   // Filter states Tab 1 (Master)
   const [filterAspek, setFilterAspek] = useState('');
+  const [filterSemester, setFilterSemester] = useState('');
   const [filterKesulitan, setFilterKesulitan] = useState('');
-  const [filterStatus, setFilterStatus] = useState('');
   const [searchQ, setSearchQ] = useState('');
 
   // States Tab 2 (Semester)
+  const [selectedSemesterTab2, setSelectedSemesterTab2] = useState('Ganjil');
   const [selectedPeriodeId, setSelectedPeriodeId] = useState('');
   const [semesterActivities, setSemesterActivities] = useState([]);
   const [loadingSemester, setLoadingSemester] = useState(false);
-  const [assignForm, setAssignForm] = useState({ id_kegiatan: '', catatan_semester: '' });
+  const [selectedRelasiIds, setSelectedRelasiIds] = useState([]);
+  const [filterAspekSemester, setFilterAspekSemester] = useState('');
+  const [searchSemesterQ, setSearchSemesterQ] = useState('');
 
   // Modals: Add/Edit & Detail
   const [formModal, setFormModal] = useState(null);
   const [detailModal, setDetailModal] = useState(null);
 
+  const selectedPeriodeObj = useMemo(
+    () => periodeList.find((p) => String(p.id_periode) === String(selectedPeriodeId)) || null,
+    [periodeList, selectedPeriodeId]
+  );
+
+  const selectedSemesterLabel = useMemo(() => {
+    if (selectedSemesterTab2 === 'Genap') return 'Genap';
+    if (selectedSemesterTab2 === 'Ganjil') return 'Ganjil';
+    const raw = String(selectedPeriodeObj?.semester || '').toLowerCase();
+    return raw === 'genap' ? 'Genap' : 'Ganjil';
+  }, [selectedSemesterTab2, selectedPeriodeObj]);
+
+  const periodeForSelectedSemester = useMemo(() => {
+    return periodeList.filter((p) => {
+      const sem = String(p.semester || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil';
+      return sem === selectedSemesterLabel;
+    });
+  }, [periodeList, selectedSemesterLabel]);
+
+  const masterAspekMap = useMemo(() => {
+    const map = new Map();
+    allMasterKegiatan.forEach((k) => {
+      const list = (Array.isArray(k.aspek_terkait) && k.aspek_terkait.length > 0)
+        ? k.aspek_terkait
+        : (Array.isArray(k.aspek) ? k.aspek : []);
+      map.set(Number(k.id_kegiatan), list);
+    });
+    return map;
+  }, [allMasterKegiatan]);
+
+  const getRowAspekList = useCallback(
+    (row) => {
+      if (Array.isArray(row?.aspek_terkait) && row.aspek_terkait.length > 0) {
+        return row.aspek_terkait;
+      }
+      if (Array.isArray(row?.aspek) && row.aspek.length > 0) {
+        return row.aspek;
+      }
+      return masterAspekMap.get(Number(row?.id_kegiatan)) || [];
+    },
+    [masterAspekMap]
+  );
+
+  const filteredSemesterActivities = useMemo(() => {
+    const q = searchSemesterQ.trim().toLowerCase();
+    const aspekIdNum = filterAspekSemester ? Number(filterAspekSemester) : 0;
+    return semesterActivities.filter((row) => {
+      const linked = getRowAspekList(row);
+      if (aspekIdNum > 0) {
+        const ids = linked.map((a) => Number(a.id_aspek));
+        if (!ids.includes(aspekIdNum)) return false;
+      }
+      if (q) {
+        const nama = String(row.nama_kegiatan || '').toLowerCase();
+        const aspekText = linked.map((a) => String(a.nama_aspek || '').toLowerCase()).join(' ');
+        if (!nama.includes(q) && !aspekText.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [semesterActivities, filterAspekSemester, searchSemesterQ, getRowAspekList]);
+
+  const allSelectedOnTable =
+    filteredSemesterActivities.length > 0 &&
+    filteredSemesterActivities.every((row) => selectedRelasiIds.includes(Number(row.id_relasi)));
+
   // Load master catalog & references
   const loadMasterData = useCallback(async () => {
     setLoading(true);
     try {
-      const [resKeg, resAspek, resInd, resPeriode] = await Promise.all([
+      const [resKeg, resAllKeg, resAspek, resInd, resPeriode] = await Promise.all([
         api.get('/admin/modul4/kegiatan', {
           id_aspek: filterAspek || undefined,
+          semester_target: filterSemester || undefined,
           tingkat_kesulitan: filterKesulitan || undefined,
-          only_active: filterStatus === '' ? undefined : filterStatus,
           q: searchQ.trim() || undefined,
         }),
+        api.get('/admin/modul4/kegiatan'),
         api.get('/admin/modul3/aspek', { only_active: 1 }),
         api.get('/admin/modul3/indikator', { include_inactive: 0 }),
         api.get('/admin/modul3/periode', { only_active: 0 }),
       ]);
 
       setKegiatanList(resKeg.kegiatan || []);
+      setAllMasterKegiatan(resAllKeg.kegiatan || []);
       const loadedAspek =
         (resAspek.aspek && resAspek.aspek.length > 0)
           ? resAspek.aspek
@@ -76,6 +157,8 @@ export default function AdminKegiatan() {
       setPeriodeList(pList);
       if (pList.length > 0 && !selectedPeriodeId) {
         const aktif = pList.find((p) => Number(p.is_active) === 1) || pList[0];
+        const initSem = String(aktif.semester || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil';
+        setSelectedSemesterTab2(initSem);
         setSelectedPeriodeId(String(aktif.id_periode));
       }
     } catch (err) {
@@ -86,16 +169,42 @@ export default function AdminKegiatan() {
     } finally {
       setLoading(false);
     }
-  }, [filterAspek, filterKesulitan, filterStatus, searchQ, selectedPeriodeId]);
+  }, [filterAspek, filterSemester, filterKesulitan, searchQ, selectedPeriodeId]);
 
   useEffect(() => {
     loadMasterData();
   }, [loadMasterData]);
 
+  // Handler pergantian filter Semester Ganjil / Genap pada Tab 2
+  const handleChangeSemesterFilterTab2 = (targetSem) => {
+    const sem = targetSem === 'Genap' ? 'Genap' : 'Ganjil';
+    setSelectedSemesterTab2(sem);
+    setSelectedRelasiIds([]);
+    const candidates = periodeList.filter(
+      (p) => (String(p.semester || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil') === sem
+    );
+    if (candidates.length === 0) {
+      setSelectedPeriodeId('');
+      setSemesterActivities([]);
+      return;
+    }
+    const currentYear = selectedPeriodeObj?.tahun_ajaran;
+    const sameYear = currentYear
+      ? candidates.find((p) => p.tahun_ajaran === currentYear)
+      : null;
+    const aktif = candidates.find((p) => Number(p.is_active) === 1);
+    const chosen = sameYear || aktif || candidates[0];
+    setSelectedPeriodeId(String(chosen.id_periode));
+  };
+
   // Load semester activities
   const loadSemesterActivities = useCallback(async () => {
-    if (!selectedPeriodeId) return;
+    if (!selectedPeriodeId) {
+      setSemesterActivities([]);
+      return;
+    }
     setLoadingSemester(true);
+    setSelectedRelasiIds([]);
     try {
       const res = await api.get(`/admin/modul5/periode/${selectedPeriodeId}/kegiatan`);
       setSemesterActivities(res.kegiatan || []);
@@ -122,10 +231,10 @@ export default function AdminKegiatan() {
       mode: 'add',
       id_kegiatan: null,
       nama_kegiatan: '',
+      semester_target: selectedSemesterLabel,
       tingkat_kesulitan: 'sedang',
       deskripsi_kegiatan: '',
       tujuan_pembelajaran: '',
-      indikator_dilatih: '',
       alat_bahan: '',
       langkah_pelaksanaan: '',
       hasil_diharapkan: '',
@@ -142,10 +251,10 @@ export default function AdminKegiatan() {
       mode: 'edit',
       id_kegiatan: k.id_kegiatan,
       nama_kegiatan: k.nama_kegiatan || '',
+      semester_target: String(k.semester_target || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil',
       tingkat_kesulitan: k.tingkat_kesulitan || 'sedang',
       deskripsi_kegiatan: k.deskripsi_kegiatan || '',
       tujuan_pembelajaran: k.tujuan_pembelajaran || '',
-      indikator_dilatih: k.indikator_dilatih || '',
       alat_bahan: k.alat_bahan || '',
       langkah_pelaksanaan: k.langkah_pelaksanaan || '',
       hasil_diharapkan: k.hasil_diharapkan || '',
@@ -167,10 +276,11 @@ export default function AdminKegiatan() {
 
   const toggleIndikator = (idInd) => {
     if (!formModal) return;
-    const current = formModal.indikator_ids || [];
-    const next = current.includes(idInd)
-      ? current.filter((x) => x !== idInd)
-      : [...current, idInd];
+    const targetId = Number(idInd);
+    const current = (formModal.indikator_ids || []).map(Number);
+    const next = current.includes(targetId)
+      ? current.filter((x) => x !== targetId)
+      : [...current, targetId];
     setFormModal((prev) => ({ ...prev, indikator_ids: next }));
   };
 
@@ -193,10 +303,10 @@ export default function AdminKegiatan() {
     try {
       const payload = {
         nama_kegiatan: formModal.nama_kegiatan.trim(),
+        semester_target: formModal.semester_target === 'Genap' ? 'Genap' : 'Ganjil',
         tingkat_kesulitan: formModal.tingkat_kesulitan,
         deskripsi_kegiatan: formModal.deskripsi_kegiatan.trim() || null,
         tujuan_pembelajaran: formModal.tujuan_pembelajaran.trim() || null,
-        indikator_dilatih: formModal.indikator_dilatih.trim() || null,
         alat_bahan: formModal.alat_bahan.trim() || null,
         langkah_pelaksanaan: formModal.langkah_pelaksanaan.trim() || null,
         hasil_diharapkan: formModal.hasil_diharapkan.trim() || null,
@@ -207,10 +317,47 @@ export default function AdminKegiatan() {
 
       if (formModal.mode === 'add') {
         const res = await api.post('/admin/modul4/kegiatan', payload);
-        setMessage({
-          type: 'success',
-          text: res.message || 'Kegiatan pembelajaran berhasil ditambahkan.',
-        });
+        const createdId = res.kegiatan?.id_kegiatan || res.data?.id_kegiatan || null;
+        let targetPeriodeId = selectedPeriodeId;
+        if (payload.semester_target !== selectedSemesterLabel) {
+          const sameYearTarget = periodeList.find(
+            (p) =>
+              (String(p.semester || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil') === payload.semester_target &&
+              (!selectedPeriodeObj || p.tahun_ajaran === selectedPeriodeObj.tahun_ajaran)
+          );
+          const anyTarget = periodeList.find(
+            (p) =>
+              (String(p.semester || '').toLowerCase() === 'genap' ? 'Genap' : 'Ganjil') === payload.semester_target
+          );
+          targetPeriodeId = sameYearTarget
+            ? String(sameYearTarget.id_periode)
+            : anyTarget
+            ? String(anyTarget.id_periode)
+            : '';
+        }
+
+        if (targetPeriodeId && createdId) {
+          try {
+            await api.post(`/admin/modul5/periode/${targetPeriodeId}/kegiatan`, {
+              id_kegiatan: Number(createdId),
+              is_active: 1,
+            });
+            setMessage({
+              type: 'success',
+              text: `Kegiatan pembelajaran Semester ${payload.semester_target} berhasil ditambahkan dan langsung aktif pada Semester ${payload.semester_target}.`,
+            });
+          } catch {
+            setMessage({
+              type: 'success',
+              text: res.message || 'Kegiatan pembelajaran berhasil ditambahkan.',
+            });
+          }
+        } else {
+          setMessage({
+            type: 'success',
+            text: res.message || 'Kegiatan pembelajaran berhasil ditambahkan.',
+          });
+        }
       } else {
         const res = await api.put(`/admin/modul4/kegiatan/${formModal.id_kegiatan}`, payload);
         setMessage({
@@ -220,7 +367,7 @@ export default function AdminKegiatan() {
       }
 
       setFormModal(null);
-      loadMasterData();
+      await Promise.all([loadMasterData(), loadSemesterActivities()]);
     } catch (err) {
       setMessage({
         type: 'error',
@@ -231,34 +378,47 @@ export default function AdminKegiatan() {
     }
   };
 
-  // Handle Toggle Active Master Kegiatan
-  const handleToggleActiveMaster = async (keg) => {
-    setSaving(true);
+  // Resolve full kegiatan detail (for Edit / Detail from Tab 2)
+  const resolveFullKegiatan = async (row) => {
+    const found =
+      allMasterKegiatan.find((k) => Number(k.id_kegiatan) === Number(row.id_kegiatan)) ||
+      kegiatanList.find((k) => Number(k.id_kegiatan) === Number(row.id_kegiatan));
+    if (found) return found;
     try {
-      const nextActive = Number(keg.is_active) === 1 ? 0 : 1;
-      const res = await api.post(`/admin/modul4/kegiatan/${keg.id_kegiatan}/status`, {
-        is_active: nextActive,
-      });
-      setMessage({
-        type: 'success',
-        text: res.message || `Kegiatan "${keg.nama_kegiatan}" berhasil ${nextActive === 1 ? 'diaktifkan' : 'dinonaktifkan'}.`,
-      });
-      loadMasterData();
-    } catch (err) {
-      setMessage({
-        type: 'error',
-        text: err.message || 'Gagal mengubah status kegiatan.',
-      });
-    } finally {
-      setSaving(false);
+      const res = await api.get(`/admin/modul4/kegiatan/${row.id_kegiatan}`);
+      return res.kegiatan || null;
+    } catch {
+      return null;
+    }
+  };
+
+  const handleOpenDetailFromSemester = async (row) => {
+    const full = await resolveFullKegiatan(row);
+    if (full) {
+      setDetailModal(full);
+    } else {
+      setMessage({ type: 'error', text: 'Gagal memuat detail kegiatan.' });
+    }
+  };
+
+  const handleOpenEditFromSemester = async (row) => {
+    const full = await resolveFullKegiatan(row);
+    if (full) {
+      openEditModal(full);
+    } else {
+      setMessage({ type: 'error', text: 'Gagal memuat data kegiatan untuk diedit.' });
     }
   };
 
   // Handle Delete Safe
   const handleDeleteKegiatan = async (keg) => {
-    if (!window.confirm(`Yakin ingin menghapus kegiatan "${keg.nama_kegiatan}"?`)) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Hapus Kegiatan Permanen?',
+      text: `Yakin ingin menghapus permanen kegiatan "${keg.nama_kegiatan}"?\n\nKegiatan yang sudah pernah dipakai dalam riwayat perhitungan SPK tidak dapat dihapus demi menjaga arsip.`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       const res = await api.delete(`/admin/modul4/kegiatan/${keg.id_kegiatan}`);
@@ -266,39 +426,11 @@ export default function AdminKegiatan() {
         type: 'success',
         text: res.message || 'Kegiatan pembelajaran berhasil dihapus.',
       });
-      loadMasterData();
+      await Promise.all([loadMasterData(), loadSemesterActivities()]);
     } catch (err) {
       setMessage({
         type: 'error',
         text: err.message || 'Gagal menghapus kegiatan.',
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  // Handle Assign to Semester
-  const handleAssignToSemester = async (e) => {
-    e.preventDefault();
-    if (!selectedPeriodeId || !assignForm.id_kegiatan) return;
-    setSaving(true);
-    setMessage({ type: '', text: '' });
-    try {
-      const res = await api.post(`/admin/modul5/periode/${selectedPeriodeId}/kegiatan`, {
-        id_kegiatan: Number(assignForm.id_kegiatan),
-        is_active: 1,
-        catatan_semester: assignForm.catatan_semester.trim() || null,
-      });
-      setAssignForm({ id_kegiatan: '', catatan_semester: '' });
-      setMessage({
-        type: 'success',
-        text: res.message || 'Kegiatan berhasil ditugaskan ke semester terpilih.',
-      });
-      loadSemesterActivities();
-    } catch (err) {
-      setMessage({
-        type: 'error',
-        text: err.message || 'Gagal menugaskan kegiatan ke semester.',
       });
     } finally {
       setSaving(false);
@@ -332,9 +464,13 @@ export default function AdminKegiatan() {
 
   // Handle Remove from Semester
   const handleRemoveFromSemester = async (row) => {
-    if (!window.confirm(`Hapus penugasan kegiatan "${row.nama_kegiatan}" dari semester ini?`)) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Lepas Kegiatan dari Semester?',
+      text: `Lepaskan kegiatan "${row.nama_kegiatan}" dari semester ini? Data kegiatan tetap tersimpan di arsip Daftar Kegiatan.`,
+      icon: 'warning',
+      confirmText: 'Ya, Lepaskan',
+    });
+    if (!ok) return;
     setSaving(true);
     try {
       const res = await api.delete(`/admin/modul5/periode/kegiatan/${row.id_relasi}`);
@@ -353,13 +489,17 @@ export default function AdminKegiatan() {
     }
   };
 
-  // Handle Assign All Master Activities to Semester
+  // Handle Assign All Activities for Selected Semester (Ganjil / Genap)
   const handleAssignAllToSemester = async () => {
     if (!selectedPeriodeId) return;
-    const confirm = window.confirm(
-      'Tugaskan dan aktifkan SELURUH kegiatan master aktif di katalog ke semester ini sekaligus?'
-    );
-    if (!confirm) return;
+    const ok = await sweetConfirm({
+      title: `Gunakan Semua Kegiatan ${selectedSemesterLabel}?`,
+      text: `Terapkan seluruh kegiatan berkategori Semester ${selectedSemesterLabel} dari arsip ke ${selectedPeriodeObj?.nama_periode || 'semester terpilih'} sekaligus?`,
+      icon: 'question',
+      confirmText: 'Ya, Gunakan Semua',
+      confirmVariant: 'green',
+    });
+    if (!ok) return;
 
     setSaving(true);
     setMessage({ type: '', text: '' });
@@ -367,13 +507,82 @@ export default function AdminKegiatan() {
       const res = await api.post(`/admin/modul5/periode/${selectedPeriodeId}/kegiatan/assign-all`);
       setMessage({
         type: 'success',
-        text: res.message || 'Seluruh kegiatan master berhasil ditugaskan ke semester ini.',
+        text: res.message || `Seluruh kegiatan Semester ${selectedSemesterLabel} berhasil diterapkan ke semester ini.`,
       });
       loadSemesterActivities();
     } catch (err) {
       setMessage({
         type: 'error',
-        text: err.message || 'Gagal menugaskan seluruh kegiatan ke semester.',
+        text: err.message || `Gagal menerapkan kegiatan Semester ${selectedSemesterLabel}.`,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Multi-select checkboxes for Tab 2 Bulk Actions
+  const toggleSelectRelasi = (idRelasi) => {
+    const numId = Number(idRelasi);
+    setSelectedRelasiIds((prev) =>
+      prev.includes(numId) ? prev.filter((id) => id !== numId) : [...prev, numId]
+    );
+  };
+
+  const toggleSelectAllRelasi = () => {
+    const visibleIds = filteredSemesterActivities.map((r) => Number(r.id_relasi));
+    if (allSelectedOnTable) {
+      setSelectedRelasiIds((prev) => prev.filter((id) => !visibleIds.includes(id)));
+    } else {
+      setSelectedRelasiIds((prev) => Array.from(new Set([...prev, ...visibleIds])));
+    }
+  };
+
+  const handleBulkAction = async (action) => {
+    if (!selectedPeriodeId || selectedRelasiIds.length === 0) return;
+
+    const count = selectedRelasiIds.length;
+    const confirmMeta = {
+      activate: {
+        title: `Aktifkan ${count} Kegiatan Terpilih?`,
+        text: `Sebanyak ${count} kegiatan terpilih akan diaktifkan secara bersamaan pada ${selectedPeriodeObj?.nama_periode || 'semester ini'}.`,
+        icon: 'question',
+        confirmText: 'Ya, Aktifkan',
+        confirmVariant: 'green',
+      },
+      deactivate: {
+        title: `Nonaktifkan ${count} Kegiatan Terpilih?`,
+        text: `Sebanyak ${count} kegiatan terpilih akan dinonaktifkan secara bersamaan pada ${selectedPeriodeObj?.nama_periode || 'semester ini'}.`,
+        icon: 'warning',
+        confirmText: 'Ya, Nonaktifkan',
+      },
+      remove: {
+        title: `Lepas ${count} Kegiatan Terpilih?`,
+        text: `Sebanyak ${count} kegiatan terpilih akan dilepas dari semester ini (tetap tersimpan di arsip Daftar Kegiatan). Kegiatan yang sudah dipakai pada riwayat SPK akan dinonaktifkan secara aman.`,
+        icon: 'warning',
+        confirmText: 'Ya, Lepas Terpilih',
+      },
+    }[action];
+
+    const ok = await sweetConfirm(confirmMeta);
+    if (!ok) return;
+
+    setSaving(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await api.post(`/admin/modul5/periode/${selectedPeriodeId}/kegiatan/bulk`, {
+        action,
+        relasi_ids: selectedRelasiIds,
+      });
+      setMessage({
+        type: 'success',
+        text: res.message || 'Aksi massal berhasil dijalankan.',
+      });
+      setSelectedRelasiIds([]);
+      loadSemesterActivities();
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.message || 'Gagal memproses aksi massal kegiatan.',
       });
     } finally {
       setSaving(false);
@@ -390,18 +599,9 @@ export default function AdminKegiatan() {
             <span>Kelola Kegiatan Pembelajaran</span>
           </h1>
           <p className="page-header-desc">
-            Manajemen katalog master kegiatan pembelajaran pada 7 aspek perkembangan anak, penentuan tingkat kesulitan,
-            serta aktivasi kegiatan untuk tiap tahun ajaran/semester.
+            Arsip seluruh kegiatan pembelajaran pada Tab 1 serta pengelolaan, penambahan, dan aktivasi
+            kegiatan per tahun ajaran / semester pada Tab 2.
           </p>
-        </div>
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            className="btn-theme btn-theme-orange"
-            onClick={openAddModal}
-          >
-            <i className="fas fa-plus" /> Tambah Kegiatan Master
-          </button>
         </div>
       </div>
 
@@ -414,7 +614,7 @@ export default function AdminKegiatan() {
           className={`btn-theme ${activeTab === 'master' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
           onClick={() => setActiveTab('master')}
         >
-          <i className="fas fa-database" /> Katalog Master Kegiatan ({kegiatanList.length})
+          <i className="fas fa-list-ul" /> Daftar Kegiatan ({kegiatanList.length})
         </button>
         <button
           type="button"
@@ -426,13 +626,13 @@ export default function AdminKegiatan() {
       </div>
 
       {/* ========================================================================= */}
-      {/* TAB 1: KATALOG MASTER KEGIATAN */}
+      {/* TAB 1: DAFTAR KEGIATAN */}
       {/* ========================================================================= */}
       {activeTab === 'master' && (
         <div className="theme-card">
           <div className="theme-card-header">
             <div className="theme-card-title">
-              <i className="fas fa-list-ul" /> Daftar Master Kegiatan Pembelajaran
+              <i className="fas fa-list-ul" /> Daftar Kegiatan Pembelajaran
             </div>
             <span className="badge-theme badge-dark-green">
               {kegiatanList.length} Kegiatan Terdaftar
@@ -457,9 +657,9 @@ export default function AdminKegiatan() {
                 onChange={(e) => setFilterAspek(e.target.value)}
               >
                 <option value="">Semua Aspek (7 Aspek)</option>
-                {(aspekList && aspekList.length > 0 ? aspekList : DEFAULT_7_ASPEK).map((a) => (
-                  <option key={a.id_aspek} value={a.id_aspek}>
-                    {a.nama_aspek}
+                {(aspekList.length > 0 ? aspekList : DEFAULT_7_ASPEK).map((asp) => (
+                  <option key={asp.id_aspek} value={asp.id_aspek}>
+                    {asp.nama_aspek}
                   </option>
                 ))}
               </select>
@@ -467,35 +667,35 @@ export default function AdminKegiatan() {
             <div className="col-md-3">
               <select
                 className="form-select-theme"
-                value={filterKesulitan}
-                onChange={(e) => setFilterKesulitan(e.target.value)}
+                value={filterSemester}
+                onChange={(e) => setFilterSemester(e.target.value)}
               >
-                <option value="">Semua Tingkat Kesulitan</option>
-                <option value="mudah">Mudah</option>
-                <option value="sedang">Sedang</option>
-                <option value="sulit">Sulit</option>
+                <option value="">Semua Semester</option>
+                <option value="Ganjil">Semester Ganjil</option>
+                <option value="Genap">Semester Genap</option>
               </select>
             </div>
             <div className="col-md-2">
               <select
                 className="form-select-theme"
-                value={filterStatus}
-                onChange={(e) => setFilterStatus(e.target.value)}
+                value={filterKesulitan}
+                onChange={(e) => setFilterKesulitan(e.target.value)}
               >
-                <option value="">Semua Status</option>
-                <option value="1">Aktif</option>
-                <option value="0">Nonaktif</option>
+                <option value="">Semua Kesulitan</option>
+                <option value="mudah">Mudah</option>
+                <option value="sedang">Sedang</option>
+                <option value="sulit">Sulit</option>
               </select>
             </div>
           </div>
 
           {loading ? (
-            <LoadingState message="Memuat katalog kegiatan..." />
+            <LoadingState label="Memuat daftar kegiatan..." />
           ) : kegiatanList.length === 0 ? (
             <EmptyState
-              icon="fas fa-puzzle-piece"
-              title="Belum ada kegiatan pembelajaran"
-              description="Klik tombol Tambah Kegiatan Master di atas untuk mulai membuat kegiatan pembelajaran."
+              icon="fa-puzzle-piece"
+              title="Belum ada arsip kegiatan pembelajaran"
+              desc="Tambahkan kegiatan baru melalui tab Aktivasi per Semester / Tahun Ajaran, atau ubah filter pencarian."
             />
           ) : (
             <div className="theme-table-wrapper">
@@ -504,9 +704,9 @@ export default function AdminKegiatan() {
                   <tr>
                     <th>No</th>
                     <th>Nama Kegiatan</th>
-                    <th>Aspek Sasaran</th>
+                    <th>Aspek Perkembangan</th>
+                    <th>Semester</th>
                     <th>Tingkat Kesulitan</th>
-                    <th>Status Master</th>
                     <th className="text-end">Aksi</th>
                   </tr>
                 </thead>
@@ -519,65 +719,39 @@ export default function AdminKegiatan() {
                       <td>
                         <div className="fw-bold text-dark">{k.nama_kegiatan}</div>
                         {k.deskripsi_kegiatan && (
-                          <div className="small text-muted text-truncate" style={{ maxWidth: '280px' }}>
+                          <div className="small text-muted text-truncate" style={{ maxWidth: '320px' }}>
                             {k.deskripsi_kegiatan}
                           </div>
                         )}
                       </td>
                       <td>
                         <div className="d-flex flex-wrap gap-1">
-                          {(k.aspek_terkait || []).map((asp) => (
-                            <span key={asp.id_aspek} className="badge-theme badge-blue" style={{ fontSize: '0.72rem' }}>
-                              {asp.nama_aspek}
-                            </span>
-                          ))}
+                          {getRowAspekList(k).length > 0 ? (
+                            getRowAspekList(k).map((asp) => (
+                              <span key={asp.id_aspek} className="badge-theme badge-green">
+                                {asp.nama_aspek}
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-muted small">-</span>
+                          )}
                         </div>
+                      </td>
+                      <td>
+                        <SemesterBadge semester={k.semester_target} />
                       </td>
                       <td>
                         <KesulitanBadge tingkat={k.tingkat_kesulitan} />
                       </td>
-                      <td>
-                        <div className="d-flex align-items-center gap-2">
-                          <StatusAktifBadge isActive={Number(k.is_active) === 1} />
-                          <button
-                            type="button"
-                            className="btn btn-sm p-0 text-muted"
-                            title={Number(k.is_active) === 1 ? 'Klik untuk nonaktifkan' : 'Klik untuk aktifkan'}
-                            onClick={() => handleToggleActiveMaster(k)}
-                            disabled={saving}
-                          >
-                            <i className={`fas ${Number(k.is_active) === 1 ? 'fa-toggle-on text-success' : 'fa-toggle-off text-secondary'} fs-5`} />
-                          </button>
-                        </div>
-                      </td>
                       <td className="text-end">
-                        <div className="d-inline-flex gap-1">
-                          <button
-                            type="button"
-                            className="btn-theme btn-theme-outline btn-sm-action"
-                            title="Lihat Detail Panduan"
-                            onClick={() => setDetailModal(k)}
-                          >
-                            <i className="fas fa-eye" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-theme btn-theme-green btn-sm-action"
-                            title="Edit Kegiatan"
-                            onClick={() => openEditModal(k)}
-                          >
-                            <i className="fas fa-edit" />
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            title="Hapus Kegiatan"
-                            onClick={() => handleDeleteKegiatan(k)}
-                            disabled={saving}
-                          >
-                            <i className="fas fa-trash-alt" />
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          className="btn-theme btn-theme-outline btn-sm-action"
+                          title="Lihat Detail Panduan"
+                          onClick={() => setDetailModal(k)}
+                        >
+                          <i className="fas fa-eye" /> Detail
+                        </button>
                       </td>
                     </tr>
                   ))}
@@ -605,128 +779,274 @@ export default function AdminKegiatan() {
                 <button
                   type="button"
                   className="btn-theme btn-theme-orange btn-sm-action"
+                  onClick={openAddModal}
+                  disabled={saving}
+                  title="Buat kegiatan baru dan langsung aktifkan pada semester terpilih"
+                >
+                  <i className="fas fa-plus me-1" /> Tambah Kegiatan
+                </button>
+                <button
+                  type="button"
+                  className="btn-theme btn-theme-outline btn-sm-action"
                   onClick={handleAssignAllToSemester}
                   disabled={saving || !selectedPeriodeId}
-                  title="Tugaskan seluruh master kegiatan yang ada ke semester ini sekaligus"
+                  title={`Terapkan seluruh arsip kegiatan Semester ${selectedSemesterLabel} ke semester ini sekaligus`}
                 >
-                  <i className="fas fa-bolt me-1" /> Tugaskan Semua Master ke Semester Ini
+                  <i className="fas fa-bolt me-1" /> Gunakan Semua Kegiatan {selectedSemesterLabel}
                 </button>
               </div>
             </div>
 
             <p className="text-muted small mb-3">
-              Admin menentukan kegiatan pembelajaran apa saja yang berlaku pada tahun ajaran / semester tertentu.
-              Hanya kegiatan yang <strong>berstatus aktif di semester ini</strong> yang akan dinilai oleh metode SAW
-              untuk menghasilkan rekomendasi kegiatan bagi anak.
+              Kegiatan <strong>Semester Ganjil</strong> dan <strong>Semester Genap</strong> dipisahkan secara
+              otomatis agar tidak saling tercampur. Hanya kegiatan yang <strong>aktif di semester ini</strong> yang
+              digunakan sistem untuk rekomendasi kegiatan anak. Centang beberapa atau semua kegiatan untuk
+              mengaktifkan maupun menonaktifkan sekaligus.
             </p>
 
-            {/* PILIH PERIODE */}
-            <div className="row g-3 align-items-end mb-4 p-3 rounded-3 border bg-light">
-              <div className="col-md-6">
+            {/* FILTER SEMESTER GANJIL/GENAP, TAHUN AJARAN, 7 ASPEK, & PENCARIAN */}
+            <div className="row g-2 align-items-end mb-3 p-3 rounded-3 border bg-light">
+              <div className="col-md-3">
                 <label className="form-label fw-semibold small text-muted mb-1">
-                  Pilih Tahun Ajaran / Semester
+                  Filter Semester
+                </label>
+                <select
+                  className="form-select-theme"
+                  value={selectedSemesterLabel}
+                  onChange={(e) => handleChangeSemesterFilterTab2(e.target.value)}
+                >
+                  <option value="Ganjil">Semester Ganjil</option>
+                  <option value="Genap">Semester Genap</option>
+                </select>
+              </div>
+
+              <div className="col-md-3">
+                <label className="form-label fw-semibold small text-muted mb-1">
+                  Tahun Ajaran
                 </label>
                 <select
                   className="form-select-theme"
                   value={selectedPeriodeId}
                   onChange={(e) => setSelectedPeriodeId(e.target.value)}
+                  disabled={periodeForSelectedSemester.length === 0}
                 >
-                  {periodeList.map((p) => (
-                    <option key={p.id_periode} value={p.id_periode}>
-                      {p.nama_periode} ({p.tahun_ajaran}) {Number(p.is_active) === 1 ? '• Semester Aktif' : ''}
+                  {periodeForSelectedSemester.length === 0 ? (
+                    <option value="">Belum ada periode Semester {selectedSemesterLabel}</option>
+                  ) : (
+                    periodeForSelectedSemester.map((p) => (
+                      <option key={p.id_periode} value={p.id_periode}>
+                        {p.tahun_ajaran} {Number(p.is_active) === 1 ? '• Aktif' : ''}
+                      </option>
+                    ))
+                  )}
+                </select>
+              </div>
+
+              <div className="col-md-3">
+                <label className="form-label fw-semibold small text-muted mb-1">
+                  Filter 7 Aspek
+                </label>
+                <select
+                  className="form-select-theme"
+                  value={filterAspekSemester}
+                  onChange={(e) => setFilterAspekSemester(e.target.value)}
+                >
+                  <option value="">Semua Aspek (7 Aspek)</option>
+                  {(aspekList.length > 0 ? aspekList : DEFAULT_7_ASPEK).map((asp) => (
+                    <option key={asp.id_aspek} value={asp.id_aspek}>
+                      {asp.nama_aspek}
                     </option>
                   ))}
                 </select>
               </div>
 
-              {/* TUGASKAN KEGIATAN BARU KE SEMESTER INI */}
-              <div className="col-md-6">
-                <form onSubmit={handleAssignToSemester} className="row g-2 align-items-end">
-                  <div className="col-8">
-                    <label className="form-label fw-semibold small text-muted mb-1">
-                      Tugaskan Kegiatan Master ke Semester Ini
-                    </label>
-                    <select
-                      className="form-select-theme"
-                      value={assignForm.id_kegiatan}
-                      onChange={(e) => setAssignForm((p) => ({ ...p, id_kegiatan: e.target.value }))}
-                      required
-                    >
-                      <option value="">-- Pilih dari Katalog Master --</option>
-                      {kegiatanList.map((km) => (
-                        <option key={km.id_kegiatan} value={km.id_kegiatan}>
-                          {km.nama_kegiatan} ({km.tingkat_kesulitan})
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div className="col-4">
-                    <button
-                      type="submit"
-                      className="btn-theme btn-theme-green w-100"
-                      disabled={saving || !assignForm.id_kegiatan}
-                    >
-                      <i className="fas fa-plus" /> Tugaskan
-                    </button>
-                  </div>
-                </form>
+              <div className="col-md-3">
+                <label className="form-label fw-semibold small text-muted mb-1">
+                  Cari Kegiatan
+                </label>
+                <input
+                  type="text"
+                  className="form-control-theme"
+                  placeholder="Cari nama kegiatan..."
+                  value={searchSemesterQ}
+                  onChange={(e) => setSearchSemesterQ(e.target.value)}
+                />
               </div>
             </div>
 
+            {/* BULK ACTION BAR (MUNCUL SAAT ADA CHECKBOX TERPILIH) */}
+            {selectedRelasiIds.length > 0 && (
+              <div
+                className="d-flex flex-wrap align-items-center justify-content-between gap-2 p-3 mb-3 rounded-3 border"
+                style={{ background: '#ecfdf5', borderColor: '#86efac' }}
+              >
+                <div className="fw-semibold text-success small">
+                  <i className="fas fa-check-square me-2" />
+                  <strong>{selectedRelasiIds.length}</strong> kegiatan dipilih pada {selectedPeriodeObj?.nama_periode || 'semester ini'}
+                </div>
+                <div className="d-flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    className="btn-theme btn-theme-green btn-sm-action"
+                    onClick={() => handleBulkAction('activate')}
+                    disabled={saving}
+                  >
+                    <i className="fas fa-check-circle me-1" /> Aktifkan Terpilih
+                  </button>
+                  <button
+                    type="button"
+                    className="btn-theme btn-theme-outline btn-sm-action"
+                    onClick={() => handleBulkAction('deactivate')}
+                    disabled={saving}
+                  >
+                    <i className="fas fa-pause-circle me-1" /> Nonaktifkan Terpilih
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-outline-warning"
+                    onClick={() => handleBulkAction('remove')}
+                    disabled={saving}
+                  >
+                    <i className="fas fa-unlink me-1" /> Lepas Terpilih
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-sm btn-light border"
+                    onClick={() => setSelectedRelasiIds([])}
+                    disabled={saving}
+                  >
+                    Batal Pilih
+                  </button>
+                </div>
+              </div>
+            )}
+
             {/* TABEL KEGIATAN SEMESTER */}
             {loadingSemester ? (
-              <LoadingState message="Memuat kegiatan semester..." />
+              <LoadingState label="Memuat kegiatan semester..." />
             ) : semesterActivities.length === 0 ? (
               <EmptyState
-                icon="fas fa-calendar-times"
-                title="Belum ada kegiatan yang ditugaskan di semester ini"
-                description="Pilih kegiatan master di atas lalu klik tombol Tugaskan agar kegiatan aktif pada semester ini."
+                icon="fa-calendar-times"
+                title={`Belum ada kegiatan di ${selectedPeriodeObj?.nama_periode || 'semester ini'}`}
+                desc={`Klik "Gunakan Semua Kegiatan ${selectedSemesterLabel}" untuk menerapkan arsip sekaligus, atau klik "Tambah Kegiatan" untuk membuat kegiatan baru.`}
+              />
+            ) : filteredSemesterActivities.length === 0 ? (
+              <EmptyState
+                icon="fa-filter"
+                title="Tidak ada kegiatan yang cocok dengan filter aspek/pencarian"
+                desc="Pilih 'Semua Aspek (7 Aspek)' atau hapus kata kunci pencarian untuk melihat seluruh kegiatan pada semester ini."
               />
             ) : (
               <div className="theme-table-wrapper">
                 <table className="theme-table">
                   <thead>
                     <tr>
+                      <th style={{ width: '42px' }} className="text-center">
+                        <input
+                          type="checkbox"
+                          className="form-check-input"
+                          aria-label="Pilih semua kegiatan yang tampil"
+                          checked={allSelectedOnTable}
+                          onChange={toggleSelectAllRelasi}
+                        />
+                      </th>
                       <th>Nama Kegiatan</th>
+                      <th>Aspek Perkembangan</th>
                       <th>Tingkat Kesulitan</th>
-                      <th>Catatan Semester</th>
                       <th className="text-center">Aktivasi Semester</th>
                       <th className="text-end">Aksi</th>
                     </tr>
                   </thead>
                   <tbody>
-                    {semesterActivities.map((row) => (
-                      <tr key={row.id_relasi}>
-                        <td className="fw-bold text-dark">{row.nama_kegiatan}</td>
-                        <td>
-                          <KesulitanBadge tingkat={row.tingkat_kesulitan} />
-                        </td>
-                        <td className="small text-muted">{row.catatan_semester || '-'}</td>
-                        <td className="text-center">
-                          <button
-                            type="button"
-                            className={`btn-theme ${Number(row.aktif_semester) === 1 ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
-                            onClick={() => handleToggleSemesterActivity(row)}
-                            disabled={saving}
-                            title="Klik untuk ubah status aktif di semester ini"
-                          >
-                            <i className={`fas ${Number(row.aktif_semester) === 1 ? 'fa-check-circle' : 'fa-times-circle'} me-1`} />
-                            {Number(row.aktif_semester) === 1 ? 'Aktif di Semester' : 'Nonaktif di Semester'}
-                          </button>
-                        </td>
-                        <td className="text-end">
-                          <button
-                            type="button"
-                            className="btn btn-sm btn-outline-danger"
-                            title="Hapus dari semester ini"
-                            onClick={() => handleRemoveFromSemester(row)}
-                            disabled={saving}
-                          >
-                            <i className="fas fa-trash-alt" />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {filteredSemesterActivities.map((row) => {
+                      const isChecked = selectedRelasiIds.includes(Number(row.id_relasi));
+                      const linkedAspek = getRowAspekList(row);
+                      return (
+                        <tr key={row.id_relasi} className={isChecked ? 'table-success bg-opacity-10' : ''}>
+                          <td className="text-center" style={{ width: '42px' }}>
+                            <input
+                              type="checkbox"
+                              className="form-check-input"
+                              aria-label={`Pilih ${row.nama_kegiatan}`}
+                              checked={isChecked}
+                              onChange={() => toggleSelectRelasi(row.id_relasi)}
+                            />
+                          </td>
+                          <td>
+                            <div className="fw-bold text-dark">{row.nama_kegiatan}</div>
+                            <div className="mt-1">
+                              <SemesterBadge semester={row.semester_target || selectedSemesterLabel} />
+                            </div>
+                          </td>
+                          <td>
+                            <div className="d-flex flex-wrap gap-1">
+                              {linkedAspek.length > 0 ? (
+                                linkedAspek.map((asp) => (
+                                  <span key={asp.id_aspek} className="badge-theme badge-green">
+                                    {asp.nama_aspek}
+                                  </span>
+                                ))
+                              ) : (
+                                <span className="text-muted small">-</span>
+                              )}
+                            </div>
+                          </td>
+                          <td>
+                            <KesulitanBadge tingkat={row.tingkat_kesulitan} />
+                          </td>
+                          <td className="text-center">
+                            <button
+                              type="button"
+                              className={`btn-theme ${Number(row.aktif_semester) === 1 ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
+                              onClick={() => handleToggleSemesterActivity(row)}
+                              disabled={saving}
+                              title="Klik untuk ubah status aktif di semester ini"
+                            >
+                              <i className={`fas ${Number(row.aktif_semester) === 1 ? 'fa-check-circle' : 'fa-times-circle'} me-1`} />
+                              {Number(row.aktif_semester) === 1 ? 'Aktif di Semester' : 'Nonaktif di Semester'}
+                            </button>
+                          </td>
+                          <td className="text-end">
+                            <div className="d-inline-flex gap-1 flex-wrap justify-content-end">
+                              <button
+                                type="button"
+                                className="btn-theme btn-theme-outline btn-sm-action"
+                                title="Lihat Detail Panduan"
+                                onClick={() => handleOpenDetailFromSemester(row)}
+                              >
+                                <i className="fas fa-eye" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-theme btn-theme-green btn-sm-action"
+                                title="Edit Kegiatan"
+                                onClick={() => handleOpenEditFromSemester(row)}
+                              >
+                                <i className="fas fa-edit" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-warning"
+                                title="Lepas kegiatan dari semester ini (tetap ada di arsip)"
+                                onClick={() => handleRemoveFromSemester(row)}
+                                disabled={saving}
+                              >
+                                <i className="fas fa-unlink" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn btn-sm btn-outline-danger"
+                                title="Hapus permanen kegiatan"
+                                onClick={() => handleDeleteKegiatan(row)}
+                                disabled={saving}
+                              >
+                                <i className="fas fa-trash-alt" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
               </div>
@@ -748,7 +1068,7 @@ export default function AdminKegiatan() {
             <div className="theme-modal-header">
               <h4>
                 <i className={formModal.mode === 'add' ? 'fas fa-plus-circle' : 'fas fa-edit'} />{' '}
-                {formModal.mode === 'add' ? 'Tambah Kegiatan Master Baru' : 'Edit Kegiatan Master'}
+                {formModal.mode === 'add' ? 'Tambah Kegiatan Baru' : 'Edit Kegiatan Pembelajaran'}
               </h4>
               <button
                 type="button"
@@ -763,7 +1083,7 @@ export default function AdminKegiatan() {
               <div className="theme-modal-body" style={{ maxHeight: '76vh', overflowY: 'auto' }}>
                 <div className="row g-3">
                   {/* Nama Kegiatan */}
-                  <div className="col-md-8">
+                  <div className="col-md-6">
                     <label className="form-label-theme">Nama Kegiatan Pembelajaran *</label>
                     <input
                       type="text"
@@ -775,8 +1095,22 @@ export default function AdminKegiatan() {
                     />
                   </div>
 
+                  {/* Kategori Semester */}
+                  <div className="col-md-3">
+                    <label className="form-label-theme">Kategori Semester *</label>
+                    <select
+                      className="form-select-theme"
+                      value={formModal.semester_target || 'Ganjil'}
+                      onChange={(e) => setFormModal((p) => ({ ...p, semester_target: e.target.value }))}
+                      required
+                    >
+                      <option value="Ganjil">Semester Ganjil</option>
+                      <option value="Genap">Semester Genap</option>
+                    </select>
+                  </div>
+
                   {/* Tingkat Kesulitan */}
-                  <div className="col-md-4">
+                  <div className="col-md-3">
                     <label className="form-label-theme">Tingkat Kesulitan *</label>
                     <select
                       className="form-select-theme"
@@ -893,7 +1227,7 @@ export default function AdminKegiatan() {
                       <label className="form-label-theme">Tautkan ke Indikator Pengamatan (Opsional)</label>
                       <div className="d-flex flex-wrap gap-2 p-2 rounded border bg-light" style={{ maxHeight: '120px', overflowY: 'auto' }}>
                         {indikatorList.map((ind) => {
-                          const checked = (formModal.indikator_ids || []).includes(ind.id_indikator);
+                          const checked = (formModal.indikator_ids || []).map(Number).includes(Number(ind.id_indikator));
                           return (
                             <label
                               key={ind.id_indikator}
@@ -964,14 +1298,17 @@ export default function AdminKegiatan() {
                 <div>
                   <h4 className="fw-bold text-dark mb-1">{detailModal.nama_kegiatan}</h4>
                   <div className="d-flex flex-wrap gap-1">
-                    {(detailModal.aspek_terkait || []).map((asp) => (
+                    {getRowAspekList(detailModal).map((asp) => (
                       <span key={asp.id_aspek} className="badge-theme badge-blue">
                         {asp.nama_aspek}
                       </span>
                     ))}
                   </div>
                 </div>
-                <KesulitanBadge tingkat={detailModal.tingkat_kesulitan} />
+                <div className="d-flex flex-column align-items-end gap-1">
+                  <KesulitanBadge tingkat={detailModal.tingkat_kesulitan} />
+                  <SemesterBadge semester={detailModal.semester_target} />
+                </div>
               </div>
 
               {detailModal.deskripsi_kegiatan && (

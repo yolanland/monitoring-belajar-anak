@@ -109,10 +109,11 @@ class SpkPerhitunganModel extends Model
         $header['id_periode']       = (int) $header['id_periode'];
         $header['id_konfigurasi']   = $header['id_konfigurasi'] !== null ? (int) $header['id_konfigurasi'] : null;
         $header['is_latest']        = (int) $header['is_latest'];
-        $header['kriteria_bobot']   = json_decode((string) ($header['kriteria_bobot_snapshot_json'] ?? '[]'), true) ?: [];
-        $header['pemetaan_skor']    = json_decode((string) ($header['pemetaan_skor_snapshot_json'] ?? '[]'), true) ?: [];
-        $header['hasil_aspek']      = $details;
-        unset($header['kriteria_bobot_snapshot_json'], $header['pemetaan_skor_snapshot_json']);
+        $header['kriteria_bobot']          = json_decode((string) ($header['kriteria_bobot_snapshot_json'] ?? '[]'), true) ?: [];
+        $header['pemetaan_skor']           = json_decode((string) ($header['pemetaan_skor_snapshot_json'] ?? '[]'), true) ?: [];
+        $header['ringkasan_sumber_nilai']  = json_decode((string) ($header['ringkasan_sumber_nilai_json'] ?? 'null'), true) ?: null;
+        $header['hasil_aspek']             = $details;
+        unset($header['kriteria_bobot_snapshot_json'], $header['pemetaan_skor_snapshot_json'], $header['ringkasan_sumber_nilai_json']);
 
         return $header;
     }

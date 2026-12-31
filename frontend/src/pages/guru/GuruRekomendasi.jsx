@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
-import { Link, useParams, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
 import {
@@ -20,46 +20,13 @@ import {
   PemicuLabel,
 } from '../../components/modul5/SpkStatusBadges';
 import SpkDetailSawModal from '../../components/modul5/SpkDetailSawModal';
-import SpkRiwayatTab from '../../components/modul5/SpkRiwayatTab';
-import SpkKonfigurasiTab from '../../components/modul5/SpkKonfigurasiTab';
-import SpkAlternatifPemetaanTab from '../../components/modul5/SpkAlternatifPemetaanTab';
-import SpkKesiapanTab from '../../components/modul5/SpkKesiapanTab';
-
-const VALID_TABS = new Set([
-  'dashboard',
-  'riwayat',
-  'konfigurasi',
-  'alternatif-pemetaan',
-  'kesiapan',
-]);
+import WeeklyProgressCharts from '../../components/WeeklyProgressCharts';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function GuruRekomendasi() {
-  const { tab: routeTab } = useParams();
-  const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const queryAnakId = searchParams.get('id_anak') || '';
   const queryPeriodeId = searchParams.get('id_periode') || '';
-
-  const [activeTab, setActiveTab] = useState(
-    routeTab && VALID_TABS.has(routeTab) ? routeTab : 'dashboard'
-  );
-
-  useEffect(() => {
-    if (routeTab && VALID_TABS.has(routeTab)) {
-      setActiveTab(routeTab);
-    } else if (!routeTab) {
-      setActiveTab('dashboard');
-    }
-  }, [routeTab]);
-
-  const handleTabChange = (nextTab) => {
-    setActiveTab(nextTab);
-    if (nextTab === 'dashboard') {
-      navigate('/guru/rekomendasi', { replace: true });
-    } else {
-      navigate(`/guru/rekomendasi/${nextTab}`, { replace: true });
-    }
-  };
 
   // Master context
   const [periodeList, setPeriodeList] = useState([]);
@@ -73,6 +40,8 @@ export default function GuruRekomendasi() {
   const [kelasList, setKelasList] = useState([]);
   const [anakList, setAnakList] = useState([]);
   const [perhitungan, setPerhitungan] = useState(null);
+  const [penilaianMingguan, setPenilaianMingguan] = useState([]);
+  const [loadingChart, setLoadingChart] = useState(false);
 
   // Loading & feedback
   const [loadingInit, setLoadingInit] = useState(true);
@@ -176,6 +145,28 @@ export default function GuruRekomendasi() {
     loadRekomendasiAnak();
   }, [loadRekomendasiAnak]);
 
+  const loadPenilaianMingguan = useCallback(async () => {
+    if (!selectedAnakId) {
+      setPenilaianMingguan([]);
+      return;
+    }
+    setLoadingChart(true);
+    try {
+      const params = { id_anak: selectedAnakId };
+      if (selectedPeriodeId) params.id_periode = selectedPeriodeId;
+      const res = await api.get('/guru/modul3/penilaian', params);
+      setPenilaianMingguan(res.penilaian_list || []);
+    } catch {
+      setPenilaianMingguan([]);
+    } finally {
+      setLoadingChart(false);
+    }
+  }, [selectedAnakId, selectedPeriodeId]);
+
+  useEffect(() => {
+    loadPenilaianMingguan();
+  }, [loadPenilaianMingguan]);
+
   const selectedPeriode = useMemo(
     () => periodeList.find((p) => String(p.id_periode) === String(selectedPeriodeId)) || null,
     [periodeList, selectedPeriodeId]
@@ -216,11 +207,15 @@ export default function GuruRekomendasi() {
   const handleRunSaw = async (isRecalc = false) => {
     if (!selectedAnakId || !selectedPeriodeId) return;
     if (isRecalc) {
-      const ok = window.confirm(
-        `Hitung ulang rekomendasi SAW untuk "${selectedAnak?.nama_anak || 'anak ini'}" pada semester ${
+      const ok = await sweetConfirm({
+        title: 'Hitung Ulang Rekomendasi SAW?',
+        text: `Hitung ulang rekomendasi SAW untuk "${selectedAnak?.nama_anak || 'anak ini'}" pada semester ${
           selectedPeriode?.nama_periode || ''
-        }?\n\nRiwayat perhitungan sebelumnya tetap tersimpan kronologis dan hasil terbaru akan ditambahkan sebagai versi snapshot baru.`
-      );
+        }?\n\nRiwayat perhitungan sebelumnya tetap tersimpan kronologis dan hasil terbaru akan ditambahkan sebagai arsip baru.`,
+        icon: 'question',
+        confirmText: 'Ya, Hitung Ulang',
+        confirmVariant: 'orange',
+      });
       if (!ok) return;
     }
 
@@ -236,8 +231,8 @@ export default function GuruRekomendasi() {
       if (res.perhitungan) {
         setPerhitungan(res.perhitungan);
       }
-      setSuccess(res.message || 'Perhitungan SAW berhasil dijalankan dan snapshot tersimpan.');
-      await loadStatusAndStudents();
+      setSuccess(res.message || 'Perhitungan SAW berhasil dijalankan dan hasil rekomendasi tersimpan.');
+      await Promise.all([loadStatusAndStudents(), loadPenilaianMingguan()]);
     } catch (err) {
       setError(
         err.message ||
@@ -313,7 +308,7 @@ export default function GuruRekomendasi() {
 
   return (
     <Layout title="Rekomendasi SPK">
-      {/* HEADER MODUL 5 SPK SAW (SESUAI DESAIN SEMESTER 3) */}
+      {/* HEADER MODUL 5 SPK SAW */}
       <div className="page-header-card">
         <div>
           <h1 className="page-header-title">
@@ -326,84 +321,15 @@ export default function GuruRekomendasi() {
             transparan, dan terdokumentasi.
           </p>
         </div>
-        <div className="d-flex align-items-center gap-2 flex-wrap">
-          <button
-            type="button"
-            className="btn-theme btn-theme-outline btn-sm-action"
-            onClick={() => {
-              loadStatusAndStudents();
-              loadRekomendasiAnak();
-            }}
-          >
-            <i className="fas fa-sync-alt" /> Muat Ulang Data
-          </button>
-        </div>
-      </div>
-
-      {/* NAVIGASI TAB HALAMAN MODUL 5 GURU */}
-      <div className="d-flex flex-wrap gap-2 mb-4">
-        <button
-          type="button"
-          className={`btn-theme ${
-            activeTab === 'dashboard' ? 'btn-theme-green' : 'btn-theme-outline'
-          } btn-sm-action`}
-          onClick={() => handleTabChange('dashboard')}
-        >
-          <i className="fas fa-th-large" /> Dashboard & Rekomendasi 7 Aspek
-          {tiedAspects.length > 0 && (
-            <span className="badge bg-warning text-dark ms-1">{tiedAspects.length} Seri</span>
-          )}
-        </button>
-        <button
-          type="button"
-          className={`btn-theme ${
-            activeTab === 'riwayat' ? 'btn-theme-green' : 'btn-theme-outline'
-          } btn-sm-action`}
-          onClick={() => handleTabChange('riwayat')}
-        >
-          <i className="fas fa-history" /> Riwayat & Perbandingan
-        </button>
-        <button
-          type="button"
-          className={`btn-theme ${
-            activeTab === 'konfigurasi' ? 'btn-theme-green' : 'btn-theme-outline'
-          } btn-sm-action`}
-          onClick={() => handleTabChange('konfigurasi')}
-        >
-          <i className="fas fa-sliders-h" /> Konfigurasi Kriteria SAW
-        </button>
-        {/* Sub menu disembunyikan sementara sesuai permintaan
-        <button
-          type="button"
-          className={`btn-theme ${
-            activeTab === 'alternatif-pemetaan' ? 'btn-theme-green' : 'btn-theme-outline'
-          } btn-sm-action`}
-          onClick={() => handleTabChange('alternatif-pemetaan')}
-        >
-          <i className="fas fa-project-diagram" /> Alternatif & Pemetaan Skor
-        </button>
-        <button
-          type="button"
-          className={`btn-theme ${
-            activeTab === 'kesiapan' ? 'btn-theme-green' : 'btn-theme-outline'
-          } btn-sm-action`}
-          onClick={() => handleTabChange('kesiapan')}
-        >
-          <i className="fas fa-clipboard-check" /> Status Kesiapan SAW
-        </button>
-        */}
       </div>
 
       <AlertMessage message={error ? { type: 'error', text: error } : null} onClose={() => setError('')} />
       <AlertMessage message={success ? { type: 'success', text: success } : null} onClose={() => setSuccess('')} />
 
       {loadingInit ? (
-        <LoadingState message="Memuat modul SPK Rekomendasi Kegiatan..." />
+        <LoadingState label="Memuat modul SPK Rekomendasi Kegiatan..." />
       ) : (
-        <>
-          {/* ==================== TAB 1: DASHBOARD & REKOMENDASI 7 ASPEK ==================== */}
-          {activeTab === 'dashboard' && (
-            <div className="d-flex flex-column gap-4">
+        <div className="d-flex flex-column gap-4">
               {/* HALAMAN 1: FILTER ANAK, KELAS, SEMESTER & TOMBOL HITUNG */}
               <div className="theme-card">
                 <div className="theme-card-header">
@@ -478,17 +404,52 @@ export default function GuruRekomendasi() {
                       <i className="fas fa-clipboard-check" />
                     </div>
                     <div className="stat-info flex-grow-1">
-                      <h3 style={{ fontSize: '1.15rem' }}>
+                      <h3 style={{ fontSize: '1.1rem' }}>
                         {selectedAnak
-                          ? `${selectedAnak.jumlah_aspek_terisi || 0} / 7 Aspek`
+                          ? selectedAnak.status_penilaian === 'lengkap_7_aspek'
+                            ? '3 / 3 Tab Wajib Siap'
+                            : `${
+                                (selectedAnak.iqro_terisi ? 1 : 0) +
+                                (selectedAnak.abacaga_terisi ? 1 : 0) +
+                                (selectedAnak.spk_7_aspek_terisi ? 1 : 0)
+                              } / 3 Tab Wajib`
                           : 'Belum Dipilih'}
                       </h3>
-                      <p>Kesiapan Penilaian Anak</p>
-                      <div className="small text-muted">
-                        {selectedAnak?.tanggal_penilaian_terakhir
-                          ? `Terakhir: ${formatTanggalId(selectedAnak.tanggal_penilaian_terakhir)}`
-                          : 'Belum ada penilaian Modul 3'}
-                      </div>
+                      <p>Kelengkapan Penilaian Anak</p>
+                      {selectedAnak && (
+                        <div className="d-flex flex-wrap gap-1 mt-1" style={{ fontSize: '0.72rem' }}>
+                          <span
+                            className={`badge ${
+                              selectedAnak.iqro_terisi
+                                ? 'bg-success-subtle text-success border border-success-subtle'
+                                : 'bg-danger-subtle text-danger border border-danger-subtle'
+                            }`}
+                          >
+                            {selectedAnak.iqro_terisi ? '✓' : '✗'} IQRO
+                          </span>
+                          <span
+                            className={`badge ${
+                              selectedAnak.abacaga_terisi
+                                ? 'bg-success-subtle text-success border border-success-subtle'
+                                : 'bg-danger-subtle text-danger border border-danger-subtle'
+                            }`}
+                          >
+                            {selectedAnak.abacaga_terisi ? '✓' : '✗'} ABACAGA
+                          </span>
+                          <span
+                            className={`badge ${
+                              selectedAnak.spk_7_aspek_terisi
+                                ? 'bg-success-subtle text-success border border-success-subtle'
+                                : 'bg-danger-subtle text-danger border border-danger-subtle'
+                            }`}
+                          >
+                            {selectedAnak.spk_7_aspek_terisi ? '✓' : '✗'} 7 Aspek SPK
+                          </span>
+                          <span className="badge bg-light text-dark border">
+                            +{selectedAnak.jumlah_tambahan || 0} Tambahan
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -556,17 +517,26 @@ export default function GuruRekomendasi() {
                         <i className="fas fa-exclamation-triangle me-1" />
                         Perhatian:{' '}
                         {!childReady
-                          ? 'Anak terpilih belum memiliki penilaian 7 aspek lengkap di Modul 3.'
+                          ? selectedAnak?.tab_belum_lengkap?.length > 0
+                            ? `Penilaian wajib anak belum lengkap (${selectedAnak.tab_belum_lengkap.join(', ')}). Lengkapi 3 tab wajib terlebih dahulu di menu Penilaian Anak.`
+                            : 'Anak terpilih belum memiliki penilaian wajib lengkap (IQRO, ABACAGA, dan Penilaian SPK 7 Aspek).'
                           : !konfigSiap
                             ? statusData?.pesan_kesiapan || 'Konfigurasi SAW aktif belum tervalidasi.'
                             : 'Belum ada alternatif kegiatan semester yang lengkap nilai kriterianya.'}{' '}
-                        <button
-                          type="button"
-                          className="btn btn-link btn-sm p-0 align-baseline fw-bold"
-                          onClick={() => handleTabChange('kesiapan')}
-                        >
-                          Lihat Daftar Kesiapan
-                        </button>
+                        {!childReady && selectedAnak && (
+                          <Link
+                            to={`/guru/penilaian?type=${
+                              !selectedAnak.iqro_terisi
+                                ? 'iqro'
+                                : !selectedAnak.abacaga_terisi
+                                ? 'abacaga'
+                                : 'spk'
+                            }&id_anak=${selectedAnak.id_anak}&id_kelas=${selectedAnak.id_kelas}`}
+                            className="fw-bold text-decoration-underline ms-1"
+                          >
+                            Lengkapi Penilaian Sekarang
+                          </Link>
+                        )}
                       </span>
                     ) : (
                       <span>
@@ -612,6 +582,16 @@ export default function GuruRekomendasi() {
                   </div>
                 </div>
               </div>
+
+              {/* GRAFIK PROGRES MINGGUAN (LINE CHART + RADAR CHART 7 ASPEK) */}
+              {selectedAnakId && !loadingChart && (
+                <WeeklyProgressCharts
+                  penilaianList={penilaianMingguan}
+                  aspekList={aspekList}
+                  namaAnak={selectedAnak?.nama_anak || ''}
+                  subtitle="Tren progres mingguan dan profil keseimbangan 7 aspek perkembangan anak"
+                />
+              )}
 
               {/* HALAMAN 4: PANEL KONFIRMASI HASIL SERI (JIKA ADA ASPEK SERI) */}
               {tiedAspects.length > 0 && (
@@ -756,10 +736,10 @@ export default function GuruRekomendasi() {
                     </div>
                     {perhitungan && (
                       <div className="small text-muted mt-1">
-                        Snapshot: <strong>{perhitungan.kode_perhitungan}</strong> • Penilaian tanggal{' '}
+                        Kode: <strong>{perhitungan.kode_perhitungan}</strong> • Penilaian tanggal{' '}
                         <strong>{formatTanggalId(perhitungan.tanggal_nilai)}</strong> (Versi{' '}
-                        {perhitungan.versi_penilaian || 1}) • Konfigurasi{' '}
-                        <strong>{perhitungan.kode_versi_konfigurasi}</strong> •{' '}
+                        {perhitungan.versi_penilaian || 1}) •{' '}
+                        <strong>{formatKodeVersi(perhitungan.kode_versi_konfigurasi)}</strong> •{' '}
                         <PemicuLabel pemicu={perhitungan.pemicu} />
                       </div>
                     )}
@@ -772,12 +752,12 @@ export default function GuruRekomendasi() {
                 </div>
 
                 {loadingRek ? (
-                  <LoadingState message="Memuat hasil rekomendasi 7 aspek..." />
+                  <LoadingState label="Memuat hasil rekomendasi 7 aspek..." />
                 ) : !selectedAnak ? (
                   <EmptyState
-                    icon="fas fa-users"
+                    icon="fa-users"
                     title="Belum ada anak pada kelas yang Anda ampu"
-                    description="Pastikan akun Guru Anda sudah ditugaskan ke kelas aktif dan terdapat data anak."
+                    desc="Pastikan akun Guru Anda sudah ditugaskan ke kelas aktif dan terdapat data anak."
                   />
                 ) : (
                   <div className="row g-3">
@@ -920,10 +900,18 @@ export default function GuruRekomendasi() {
                                 </button>
                               ) : (
                                 <Link
-                                  to="/guru/monitoring-perkembangan"
+                                  to={
+                                    selectedAnak
+                                      ? `/guru/penilaian?type=spk&id_anak=${selectedAnak.id_anak}${
+                                          selectedAnak.id_kelas
+                                            ? `&id_kelas=${selectedAnak.id_kelas}`
+                                            : ''
+                                        }`
+                                      : '/guru/penilaian'
+                                  }
                                   className="btn-theme btn-theme-outline btn-sm-action"
                                 >
-                                  <i className="fas fa-clipboard-check" /> Cek Penilaian Modul 3
+                                  <i className="fas fa-clipboard-check" /> Lengkapi Penilaian 7 Aspek
                                 </Link>
                               )}
                               {perhitungan && (
@@ -939,52 +927,7 @@ export default function GuruRekomendasi() {
                   </div>
                 )}
               </div>
-            </div>
-          )}
-
-          {/* ==================== TAB 2: RIWAYAT & PERBANDINGAN ==================== */}
-          {activeTab === 'riwayat' && (
-            <SpkRiwayatTab
-              periodeList={periodeList}
-              kelasList={kelasList}
-              initialPeriodeId={selectedPeriodeId}
-              initialKelasId={selectedKelasId}
-              initialAnakId={selectedAnakId}
-              onOpenDetailModal={handleOpenDetailModal}
-            />
-          )}
-
-          {/* ==================== TAB 3: KONFIGURASI KRITERIA & BOBOT SAW ==================== */}
-          {activeTab === 'konfigurasi' && (
-            <SpkKonfigurasiTab
-              periodeList={periodeList}
-              onConfigChanged={loadStatusAndStudents}
-              onNavigateTab={handleTabChange}
-            />
-          )}
-
-          {/* ==================== TAB 4: ALTERNATIF & PEMETAAN SKOR ==================== */}
-          {activeTab === 'alternatif-pemetaan' && (
-            <SpkAlternatifPemetaanTab
-              periodeList={periodeList}
-              aspekList={aspekList}
-              initialPeriodeId={selectedPeriodeId}
-              onDataChanged={loadStatusAndStudents}
-              onNavigateTab={handleTabChange}
-            />
-          )}
-
-          {/* ==================== TAB 5: STATUS KESIAPAN SAW ==================== */}
-          {activeTab === 'kesiapan' && (
-            <SpkKesiapanTab
-              statusData={statusData}
-              selectedAnak={selectedAnak}
-              selectedPeriode={selectedPeriode}
-              onRefresh={loadStatusAndStudents}
-              onNavigateTab={handleTabChange}
-            />
-          )}
-        </>
+        </div>
       )}
 
       {/* HALAMAN 3: MODAL DETAIL PERHITUNGAN SAW */}

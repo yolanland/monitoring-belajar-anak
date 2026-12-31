@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function AdminOrangtua() {
   const [orangtua, setOrangtua] = useState([]);
@@ -119,12 +120,13 @@ export default function AdminOrangtua() {
       ? `${ot.nama_ayah} & ${ot.nama_ibu}`
       : ot.nama_ayah || ot.nama_ibu || ot.nama_ortu;
 
-    if (
-      !window.confirm(
-        `Hapus data orang tua "${parentLabel}"? Seluruh data anak yang terhubung juga akan terhapus.`
-      )
-    )
-      return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Data Orang Tua?',
+      text: `Hapus data orang tua "${parentLabel}"? Seluruh data anak yang terhubung juga akan ikut terhapus.`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
 
     setMessage({ type: '', text: '' });
     try {

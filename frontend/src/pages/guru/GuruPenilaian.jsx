@@ -3,65 +3,35 @@ import { useSearchParams, useLocation, Link } from 'react-router-dom';
 import Layout from '../../components/Layout';
 import api, { getFotoUrl, getExportUrl } from '../../services/api';
 import GuruMonitoringPerkembangan from './GuruMonitoringPerkembangan';
-
-const OPSI_UMUM = [
-  { value: 'BSB', label: 'BSB — Berkembang Sangat Baik' },
-  { value: 'BSH', label: 'BSH — Berkembang Sesuai Harapan' },
-  { value: 'MM', label: 'MM — Mulai Muncul' },
-  { value: 'BM', label: 'BM — Belum Muncul' },
-];
-
-const BULAN_LIST = [
-  { value: 1, label: 'Januari' },
-  { value: 2, label: 'Februari' },
-  { value: 3, label: 'Maret' },
-  { value: 4, label: 'April' },
-  { value: 5, label: 'Mei' },
-  { value: 6, label: 'Juni' },
-  { value: 7, label: 'Juli' },
-  { value: 8, label: 'Agustus' },
-  { value: 9, label: 'September' },
-  { value: 10, label: 'Oktober' },
-  { value: 11, label: 'November' },
-  { value: 12, label: 'Desember' },
-];
-
-const TUJUH_ASPEK_UMUM = [
-  { key: 'agama_moral', label: '1. Nilai Agama & Moral', icon: 'fas fa-praying-hands' },
-  { key: 'motorik_kasar', label: '2. Fisik Motorik Kasar', icon: 'fas fa-running' },
-  { key: 'motorik_halus', label: '3. Fisik Motorik Halus', icon: 'fas fa-hand-sparkles' },
-  { key: 'kognitif', label: '4. Perkembangan Kognitif', icon: 'fas fa-brain' },
-  { key: 'bahasa', label: '5. Perkembangan Bahasa', icon: 'fas fa-comments' },
-  { key: 'sosem', label: '6. Sosial Emosional', icon: 'fas fa-heart' },
-  { key: 'seni', label: '7. Perkembangan Seni', icon: 'fas fa-palette' },
-];
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function GuruPenilaian({ defaultType = '' }) {
   const [searchParams, setSearchParams] = useSearchParams();
   const location = useLocation();
 
   // Determine assessment type from URL or prop
-  const derivedType =
+  const rawType =
     searchParams.get('type') ||
-    (location.pathname.includes('penilaian-umum')
-      ? 'umum'
-      : location.pathname.includes('penilaian-iqro')
+    (location.pathname.includes('penilaian-iqro')
       ? 'iqro'
       : location.pathname.includes('penilaian-abacaga')
       ? 'abacaga'
+      : location.pathname.includes('penilaian-tambahan')
+      ? 'tambahan'
       : location.pathname.includes('monitoring-anak')
       ? 'spk'
       : defaultType);
+  const derivedType = rawType === 'umum' ? 'tambahan' : rawType;
 
   const selectedIdAnak = searchParams.get('id_anak') || '';
   const selectedIdKelas = searchParams.get('id_kelas') || '';
+  const selectedIdPeriode = searchParams.get('id_periode') || '';
   const filterKelas = searchParams.get('kelas') || '';
   const [activeDirectoryTab, setActiveDirectoryTab] = useState('semua');
 
   // Directory State
   const [kelasList, setKelasList] = useState([]);
   const [anakList, setAnakList] = useState([]);
-  const [totalPenilaian, setTotalPenilaian] = useState(0);
   const [loadingDir, setLoadingDir] = useState(false);
 
   // Student Detail Assessment State
@@ -72,28 +42,26 @@ export default function GuruPenilaian({ defaultType = '' }) {
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
 
-  // Export filter
+  // Export filter (diseragamkan dengan Penilaian SPK berbasis Periode)
   const now = new Date();
-  const [exportBulan, setExportBulan] = useState(now.getMonth() + 1);
-  const [exportTahun, setExportTahun] = useState(now.getFullYear());
+  const [exportPeriodeId, setExportPeriodeId] = useState('');
 
   // Form states
   const todayStr = now.toISOString().slice(0, 10);
-  const [umumForm, setUmumForm] = useState({
+  const [tambahanAspekList, setTambahanAspekList] = useState([]);
+  const [periodeList, setPeriodeList] = useState([]);
+  const [tambahanForm, setTambahanForm] = useState({
     tanggal_nilai: todayStr,
-    agama_moral: 'BSH',
-    motorik_kasar: 'BSH',
-    motorik_halus: 'BSH',
-    kognitif: 'BSH',
-    bahasa: 'BSH',
-    sosem: 'BSH',
-    seni: 'BSH',
-    deskripsi: '',
-    catatan: '',
+    id_periode: selectedIdPeriode || '',
+    id_aspek: '',
+    nama_penilaian: '',
+    nilai: '',
+    catatan_guru: '',
   });
 
   const [iqroAbacagaForm, setIqroAbacagaForm] = useState({
     tanggal_nilai: todayStr,
+    id_periode: selectedIdPeriode || '',
     jilid: '1',
     halaman: '1',
     nilai: 'LANCAR',
@@ -107,7 +75,6 @@ export default function GuruPenilaian({ defaultType = '' }) {
       const res = await api.get('/guru/penilaian', { kelas: kelasParam });
       setKelasList(res.kelasList || res.kelas_list || []);
       setAnakList(res.anakList || res.anak_list || []);
-      setTotalPenilaian(res.totalPenilaian ?? 0);
     } catch (err) {
       setMessage({
         type: 'error',
@@ -141,8 +108,8 @@ export default function GuruPenilaian({ defaultType = '' }) {
       setLoadingDetail(true);
       setMessage({ type: '', text: '' });
       const endpoint =
-        type === 'umum'
-          ? '/guru/penilaian-umum'
+        type === 'tambahan'
+          ? '/guru/penilaian-tambahan'
           : type === 'iqro'
           ? '/guru/penilaian-iqro'
           : '/guru/penilaian-abacaga';
@@ -152,6 +119,34 @@ export default function GuruPenilaian({ defaultType = '' }) {
         setDetailAnak(res.anak || res.data?.anak || null);
         setRiwayat(res.data_riwayat || res.riwayat || []);
         setSudahHariIni(Boolean(res.sudahAdaHariIni || res.sudahHariIni));
+
+        const periodeRows = res.periode_list || res.data?.periode_list || [];
+        if (periodeRows.length > 0) {
+          setPeriodeList(periodeRows);
+          const defaultPid =
+            selectedIdPeriode ||
+            (periodeRows.find((p) => Number(p.is_active) === 1)?.id_periode
+              ? String(periodeRows.find((p) => Number(p.is_active) === 1).id_periode)
+              : String(periodeRows[0].id_periode));
+
+          setIqroAbacagaForm((prev) => ({
+            ...prev,
+            id_periode: selectedIdPeriode || prev.id_periode || defaultPid,
+          }));
+          setTambahanForm((prev) => ({
+            ...prev,
+            id_periode: selectedIdPeriode || prev.id_periode || defaultPid,
+          }));
+        }
+
+        if (type === 'tambahan') {
+          const aspekRows = res.aspek_list || res.data?.aspek_list || [];
+          setTambahanAspekList(aspekRows);
+          setTambahanForm((prev) => ({
+            ...prev,
+            id_aspek: prev.id_aspek || (aspekRows[0] ? String(aspekRows[0].id_aspek) : ''),
+          }));
+        }
       } catch (err) {
         setMessage({
           type: 'error',
@@ -161,7 +156,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
         setLoadingDetail(false);
       }
     },
-    []
+    [selectedIdPeriode]
   );
 
   useEffect(() => {
@@ -202,26 +197,28 @@ export default function GuruPenilaian({ defaultType = '' }) {
     setMessage({ type: '', text: '' });
 
     const endpoint =
-      derivedType === 'umum'
-        ? '/guru/penilaian-umum'
+      derivedType === 'tambahan'
+        ? '/guru/penilaian-tambahan'
         : derivedType === 'iqro'
         ? '/guru/penilaian-iqro'
         : '/guru/penilaian-abacaga';
 
     const payload =
-      derivedType === 'umum'
+      derivedType === 'tambahan'
         ? {
             id_anak: Number(selectedIdAnak),
             id_kelas: Number(selectedIdKelas || detailAnak?.id_kelas || 0),
-            ...umumForm,
-            // Maintain backward compatibility with legacy columns:
-            motorik: umumForm.motorik_kasar || umumForm.motorik_halus,
-            sosial: umumForm.sosem,
-            kepribadian_emosi: umumForm.sosem,
+            id_periode: tambahanForm.id_periode ? Number(tambahanForm.id_periode) : null,
+            id_aspek: Number(tambahanForm.id_aspek),
+            tanggal_nilai: tambahanForm.tanggal_nilai,
+            nama_penilaian: tambahanForm.nama_penilaian.trim(),
+            nilai: Number(tambahanForm.nilai),
+            catatan_guru: tambahanForm.catatan_guru.trim(),
           }
         : {
             id_anak: Number(selectedIdAnak),
             id_kelas: Number(selectedIdKelas || detailAnak?.id_kelas || 0),
+            id_periode: iqroAbacagaForm.id_periode ? Number(iqroAbacagaForm.id_periode) : null,
             ...iqroAbacagaForm,
           };
 
@@ -231,8 +228,13 @@ export default function GuruPenilaian({ defaultType = '' }) {
         type: 'success',
         text: res.message || 'Penilaian berhasil disimpan.',
       });
-      if (derivedType === 'umum') {
-        setUmumForm((prev) => ({ ...prev, deskripsi: '', catatan: '' }));
+      if (derivedType === 'tambahan') {
+        setTambahanForm((prev) => ({
+          ...prev,
+          nama_penilaian: '',
+          nilai: '',
+          catatan_guru: '',
+        }));
       } else {
         setIqroAbacagaForm((prev) => ({ ...prev, deskripsi: '', catatan: '' }));
       }
@@ -247,13 +249,39 @@ export default function GuruPenilaian({ defaultType = '' }) {
     }
   };
 
+  const handleDeleteTambahan = async (item) => {
+    const ok = await sweetConfirm({
+      title: 'Hapus Penilaian Tambahan?',
+      text: `Hapus penilaian tambahan "${item.nama_penilaian}" (nilai ${item.nilai})?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await api.delete(
+        `/guru/penilaian-tambahan/${item.id_penilaian_tambahan}`
+      );
+      setMessage({
+        type: 'success',
+        text: res.message || 'Penilaian tambahan berhasil dihapus.',
+      });
+      fetchStudentAssessment('tambahan', selectedIdAnak, selectedIdKelas);
+    } catch (err) {
+      setMessage({
+        type: 'error',
+        text: err.message || 'Gagal menghapus penilaian tambahan.',
+      });
+    }
+  };
+
   // =========================================================================
   // VIEW MODE 2: STUDENT DETAIL ASSESSMENT (IQRO, ABACAGA, UMUM, SPK)
   // =========================================================================
   if (derivedType && selectedIdAnak) {
     const typeTitle =
-      derivedType === 'umum'
-        ? 'Penilaian Perkembangan'
+      derivedType === 'tambahan'
+        ? 'Penilaian Tambahan'
         : derivedType === 'iqro'
         ? 'Penilaian Pembelajaran IQRO'
         : derivedType === 'abacaga'
@@ -261,21 +289,38 @@ export default function GuruPenilaian({ defaultType = '' }) {
         : 'Penilaian SPK (Metode SAW)';
 
     const exportBase =
-      derivedType === 'umum'
-        ? '/guru/penilaian-umum'
+      derivedType === 'tambahan'
+        ? '/guru/penilaian-tambahan'
         : derivedType === 'iqro'
         ? '/guru/penilaian-iqro'
         : '/guru/penilaian-abacaga';
 
+    const activePeriodeForNav =
+      selectedIdPeriode ||
+      (derivedType === 'tambahan'
+        ? tambahanForm.id_periode
+        : iqroAbacagaForm.id_periode) ||
+      '';
+
+    const switchTab = (nextType) => {
+      const nextParams = {
+        type: nextType,
+        id_anak: selectedIdAnak,
+        id_kelas: selectedIdKelas,
+      };
+      if (activePeriodeForNav) {
+        nextParams.id_periode = String(activePeriodeForNav);
+      }
+      setSearchParams(nextParams);
+    };
+
     const excelUrl = getExportUrl(`${exportBase}/export-excel`, {
       id_anak: selectedIdAnak,
-      bulan: exportBulan,
-      tahun: exportTahun,
+      id_periode: exportPeriodeId,
     });
     const pdfUrl = getExportUrl(`${exportBase}/export-pdf`, {
       id_anak: selectedIdAnak,
-      bulan: exportBulan,
-      tahun: exportTahun,
+      id_periode: exportPeriodeId,
     });
 
     const currentAnak =
@@ -289,8 +334,8 @@ export default function GuruPenilaian({ defaultType = '' }) {
             <h1 className="page-header-title">
               <i
                 className={
-                  derivedType === 'umum'
-                    ? 'fas fa-star'
+                  derivedType === 'tambahan'
+                    ? 'fas fa-plus-circle'
                     : derivedType === 'iqro'
                     ? 'fas fa-book-quran'
                     : derivedType === 'abacaga'
@@ -318,7 +363,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
 
           <div className="d-flex flex-wrap align-items-center gap-2">
             <Link
-              to={`/guru/rekomendasi?id_anak=${selectedIdAnak}`}
+              to={`/guru/rekomendasi?id_anak=${selectedIdAnak}${activePeriodeForNav ? `&id_periode=${activePeriodeForNav}` : ''}`}
               className="btn-theme btn-theme-orange btn-sm-action"
               title="Lihat Rekomendasi Kegiatan Pembelajaran SPK SAW untuk anak ini"
             >
@@ -346,13 +391,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
                     ? 'btn-theme-green'
                     : 'btn-theme-outline'
                 } btn-sm-action`}
-                onClick={() =>
-                  setSearchParams({
-                    type: 'iqro',
-                    id_anak: selectedIdAnak,
-                    id_kelas: selectedIdKelas,
-                  })
-                }
+                onClick={() => switchTab('iqro')}
               >
                 <i className="fas fa-book-quran" /> Tab 1: Penilaian IQRO
               </button>
@@ -364,13 +403,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
                     ? 'btn-theme-green'
                     : 'btn-theme-outline'
                 } btn-sm-action`}
-                onClick={() =>
-                  setSearchParams({
-                    type: 'abacaga',
-                    id_anak: selectedIdAnak,
-                    id_kelas: selectedIdKelas,
-                  })
-                }
+                onClick={() => switchTab('abacaga')}
               >
                 <i className="fas fa-font" /> Tab 2: Penilaian ABACAGA
               </button>
@@ -378,19 +411,13 @@ export default function GuruPenilaian({ defaultType = '' }) {
               <button
                 type="button"
                 className={`btn-theme ${
-                  derivedType === 'umum'
+                  derivedType === 'tambahan'
                     ? 'btn-theme-green'
                     : 'btn-theme-outline'
                 } btn-sm-action`}
-                onClick={() =>
-                  setSearchParams({
-                    type: 'umum',
-                    id_anak: selectedIdAnak,
-                    id_kelas: selectedIdKelas,
-                  })
-                }
+                onClick={() => switchTab('tambahan')}
               >
-                <i className="fas fa-star" /> Tab 3: Penilaian Perkembangan
+                <i className="fas fa-plus-circle" /> Tab 3: Penilaian Tambahan
               </button>
 
               <button
@@ -400,13 +427,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
                     ? 'btn-theme-orange'
                     : 'btn-theme-outline'
                 } btn-sm-action`}
-                onClick={() =>
-                  setSearchParams({
-                    type: 'spk',
-                    id_anak: selectedIdAnak,
-                    id_kelas: selectedIdKelas,
-                  })
-                }
+                onClick={() => switchTab('spk')}
               >
                 <i className="fas fa-calculator" /> Tab 4: Penilaian SPK
               </button>
@@ -443,6 +464,30 @@ export default function GuruPenilaian({ defaultType = '' }) {
           <GuruMonitoringPerkembangan
             embedded={true}
             defaultAnakId={selectedIdAnak}
+            defaultPeriodeId={selectedIdPeriode}
+            onChangePeriode={(pid) => {
+              const nextParams = {
+                type: 'spk',
+                id_anak: selectedIdAnak,
+              };
+              if (selectedIdKelas) nextParams.id_kelas = selectedIdKelas;
+              if (pid) nextParams.id_periode = String(pid);
+              setSearchParams(nextParams, { replace: true });
+            }}
+            onSelectAnak={(anakObj) => {
+              if (!anakObj?.id_anak) return;
+              const nextParams = {
+                type: 'spk',
+                id_anak: String(anakObj.id_anak),
+              };
+              if (anakObj.id_kelas) {
+                nextParams.id_kelas = String(anakObj.id_kelas);
+              }
+              if (selectedIdPeriode) {
+                nextParams.id_periode = selectedIdPeriode;
+              }
+              setSearchParams(nextParams, { replace: true });
+            }}
           />
         ) : (
           /* TAB 1, 2, 3: IQRO / ABACAGA / 7 ASPEK UMUM */
@@ -463,87 +508,113 @@ export default function GuruPenilaian({ defaultType = '' }) {
               </div>
 
               <form onSubmit={handleSubmitAssessment}>
-                {derivedType === 'umum' ? (
-                  /* TAB 3: 7 ASPEK KUALITATIF (BM, MM, BSH, BSB) */
+                {derivedType === 'tambahan' ? (
+                  /* TAB 3: PENILAIAN TAMBAHAN (OPSIONAL, MASUK SUMMARY & PENGAYAAN SPK) */
                   <div className="row g-3">
                     <div className="col-12">
-                      <div className="p-3 rounded-3 border bg-light small mb-2 text-dark">
+                      <div className="p-3 rounded-3 border bg-light small mb-1 text-dark">
                         <i className="fas fa-info-circle text-success me-1" />
-                        <strong>Panduan Penilaian Kualitatif 7 Aspek:</strong> Penilaian observasi berkala
-                        menggunakan skala pencapaian PAUD: <strong>BSB</strong> (Berkembang Sangat Baik),{' '}
-                        <strong>BSH</strong> (Berkembang Sesuai Harapan), <strong>MM</strong> (Mulai Muncul), dan{' '}
-                        <strong>BM</strong> (Belum Muncul). Nilai ini digunakan untuk pelaporan perkembangan rapor anak.
+                        <strong>Penilaian Tambahan (Opsional):</strong> Guru dapat mencatat penilaian
+                        tambahan khusus per anak (seperti <em>Hafalan Surat Pendek</em>,{' '}
+                        <em>Kedisiplinan</em>, atau <em>Kemandirian</em>) beserta skor <strong>1–100</strong>{' '}
+                        dan aspek perkembangannya. Nilai ini akan otomatis memperkaya skor aspek terkait pada{' '}
+                        <strong>perhitungan Rekomendasi SPK SAW</strong>.
                       </div>
                     </div>
 
-                    <div className="col-md-4">
+                    <div className="col-md-3">
                       <label className="form-label-theme">Tanggal Penilaian *</label>
                       <input
                         type="date"
                         className="form-control-theme"
-                        value={umumForm.tanggal_nilai}
+                        value={tambahanForm.tanggal_nilai}
                         onChange={(e) =>
-                          setUmumForm({ ...umumForm, tanggal_nilai: e.target.value })
+                          setTambahanForm({ ...tambahanForm, tanggal_nilai: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div className="col-md-3">
+                      <label className="form-label-theme">Periode Penilaian *</label>
+                      <select
+                        className="form-select-theme"
+                        value={tambahanForm.id_periode}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setTambahanForm({ ...tambahanForm, id_periode: val });
+                          setIqroAbacagaForm((prev) => ({ ...prev, id_periode: val }));
+                        }}
+                        required
+                      >
+                        <option value="">-- Pilih Periode --</option>
+                        {periodeList.map((p) => (
+                          <option key={p.id_periode} value={p.id_periode}>
+                            {p.nama_periode} ({p.semester}) {Number(p.is_active) === 1 ? '• Aktif' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-md-6">
+                      <label className="form-label-theme">Aspek Perkembangan Terkait *</label>
+                      <select
+                        className="form-select-theme"
+                        value={tambahanForm.id_aspek}
+                        onChange={(e) =>
+                          setTambahanForm({ ...tambahanForm, id_aspek: e.target.value })
+                        }
+                        required
+                      >
+                        <option value="">-- Pilih 1 dari 7 Aspek --</option>
+                        {tambahanAspekList.map((asp) => (
+                          <option key={asp.id_aspek} value={asp.id_aspek}>
+                            {asp.urutan}. {asp.nama_aspek}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-md-8">
+                      <label className="form-label-theme">Nama Penilaian / Kegiatan Tambahan *</label>
+                      <input
+                        type="text"
+                        className="form-control-theme"
+                        placeholder="Contoh: Hafalan Surat Pendek, Kedisiplinan, Kemandirian..."
+                        value={tambahanForm.nama_penilaian}
+                        onChange={(e) =>
+                          setTambahanForm({ ...tambahanForm, nama_penilaian: e.target.value })
+                        }
+                        required
+                      />
+                    </div>
+
+                    <div className="col-md-4">
+                      <label className="form-label-theme">Nilai (1–100) *</label>
+                      <input
+                        type="number"
+                        min="1"
+                        max="100"
+                        step="1"
+                        className="form-control-theme fw-bold"
+                        placeholder="1 - 100"
+                        value={tambahanForm.nilai}
+                        onChange={(e) =>
+                          setTambahanForm({ ...tambahanForm, nilai: e.target.value })
                         }
                         required
                       />
                     </div>
 
                     <div className="col-12">
-                      <div className="row g-3">
-                        {TUJUH_ASPEK_UMUM.map((aspect) => (
-                          <div className="col-md-6 col-lg-4" key={aspect.key}>
-                            <label className="form-label-theme">
-                              <i className={`${aspect.icon} me-1 text-success`} />
-                              {aspect.label} *
-                            </label>
-                            <select
-                              className="form-select-theme"
-                              value={umumForm[aspect.key]}
-                              onChange={(e) =>
-                                setUmumForm({
-                                  ...umumForm,
-                                  [aspect.key]: e.target.value,
-                                })
-                              }
-                            >
-                              {OPSI_UMUM.map((op) => (
-                                <option key={op.value} value={op.value}>
-                                  {op.label}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label-theme">
-                        Deskripsi Capaian Perkembangan
-                      </label>
+                      <label className="form-label-theme">Catatan Guru</label>
                       <textarea
                         rows="3"
                         className="form-control-theme"
-                        placeholder="Uraian singkat capaian dan perilaku menonjol ananda..."
-                        value={umumForm.deskripsi}
+                        placeholder="Tuliskan catatan pengamatan atau masukan guru untuk penilaian tambahan ini..."
+                        value={tambahanForm.catatan_guru}
                         onChange={(e) =>
-                          setUmumForm({ ...umumForm, deskripsi: e.target.value })
-                        }
-                      />
-                    </div>
-
-                    <div className="col-md-6">
-                      <label className="form-label-theme">
-                        Catatan Guru & Rekomendasi untuk Orang Tua
-                      </label>
-                      <textarea
-                        rows="3"
-                        className="form-control-theme"
-                        placeholder="Saran tindak lanjut atau motivasi untuk ananda..."
-                        value={umumForm.catatan}
-                        onChange={(e) =>
-                          setUmumForm({ ...umumForm, catatan: e.target.value })
+                          setTambahanForm({ ...tambahanForm, catatan_guru: e.target.value })
                         }
                       />
                     </div>
@@ -551,7 +622,50 @@ export default function GuruPenilaian({ defaultType = '' }) {
                 ) : (
                   /* TAB 1 & TAB 2: IQRO / ABACAGA */
                   <div className="row g-3">
-                    <div className="col-md-3">
+                    <div className="col-12">
+                      <div className="p-2 px-3 rounded-3 border bg-light small text-dark">
+                        <i className="fas fa-info-circle text-success me-1" />
+                        <strong>Integrasi SPK:</strong> Hasil evaluasi{' '}
+                        <span className="badge bg-success-subtle text-success border border-success-subtle">
+                          LANCAR = 100
+                        </span>{' '}
+                        dan{' '}
+                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning-subtle">
+                          ULANGI = 0
+                        </span>{' '}
+                        otomatis digabungkan ke aspek{' '}
+                        <strong>
+                          {derivedType === 'iqro' ? 'Keagamaan dan Moral' : 'Bahasa'}
+                        </strong>{' '}
+                        pada perhitungan SPK SAW. <em>Jilid</em> dan <em>Halaman</em> disimpan sebagai
+                        catatan progres untuk Guru dan Orang Tua.
+                      </div>
+                    </div>
+                    <div className="col-md-4">
+                      <label className="form-label-theme">Periode Penilaian *</label>
+                      <select
+                        className="form-select-theme"
+                        value={iqroAbacagaForm.id_periode}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setIqroAbacagaForm({
+                            ...iqroAbacagaForm,
+                            id_periode: val,
+                          });
+                          setTambahanForm((prev) => ({ ...prev, id_periode: val }));
+                        }}
+                        required
+                      >
+                        <option value="">-- Pilih Periode --</option>
+                        {periodeList.map((p) => (
+                          <option key={p.id_periode} value={p.id_periode}>
+                            {p.nama_periode} ({p.semester}) {Number(p.is_active) === 1 ? '• Aktif' : ''}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="col-md-4">
                       <label className="form-label-theme">Tanggal Penilaian *</label>
                       <input
                         type="date"
@@ -567,7 +681,24 @@ export default function GuruPenilaian({ defaultType = '' }) {
                       />
                     </div>
 
-                    <div className="col-md-3">
+                    <div className="col-md-4">
+                      <label className="form-label-theme">Hasil Evaluasi *</label>
+                      <select
+                        className="form-select-theme"
+                        value={iqroAbacagaForm.nilai}
+                        onChange={(e) =>
+                          setIqroAbacagaForm({
+                            ...iqroAbacagaForm,
+                            nilai: e.target.value,
+                          })
+                        }
+                      >
+                        <option value="LANCAR">LANCAR</option>
+                        <option value="ULANGI">ULANGI</option>
+                      </select>
+                    </div>
+
+                    <div className="col-md-6">
                       <label className="form-label-theme">Jilid (1 - 6) *</label>
                       <select
                         className="form-select-theme"
@@ -587,7 +718,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
                       </select>
                     </div>
 
-                    <div className="col-md-3">
+                    <div className="col-md-6">
                       <label className="form-label-theme">Halaman *</label>
                       <input
                         type="text"
@@ -602,23 +733,6 @@ export default function GuruPenilaian({ defaultType = '' }) {
                         }
                         required
                       />
-                    </div>
-
-                    <div className="col-md-3">
-                      <label className="form-label-theme">Hasil Evaluasi *</label>
-                      <select
-                        className="form-select-theme"
-                        value={iqroAbacagaForm.nilai}
-                        onChange={(e) =>
-                          setIqroAbacagaForm({
-                            ...iqroAbacagaForm,
-                            nilai: e.target.value,
-                          })
-                        }
-                      >
-                        <option value="LANCAR">LANCAR</option>
-                        <option value="ULANGI">ULANGI</option>
-                      </select>
                     </div>
 
                     <div className="col-md-6">
@@ -672,9 +786,9 @@ export default function GuruPenilaian({ defaultType = '' }) {
               </form>
             </div>
 
-            {/* EXPORT & HISTORY TABLE CARD */}
+            {/* EXPORT & HISTORY TABLE CARD (DISERAGAMKAN DENGAN PENILAIAN SPK) */}
             <div className="theme-card">
-              <div className="theme-card-header">
+              <div className="theme-card-header flex-wrap gap-2">
                 <h3 className="theme-card-title">
                   <i className="fas fa-history" />
                   <span>Riwayat Penilaian ({riwayat.length})</span>
@@ -683,41 +797,35 @@ export default function GuruPenilaian({ defaultType = '' }) {
                 <div className="d-flex flex-wrap align-items-center gap-2">
                   <select
                     className="form-select-theme"
-                    style={{ width: '140px' }}
-                    value={exportBulan}
-                    onChange={(e) => setExportBulan(Number(e.target.value))}
+                    style={{ width: '210px' }}
+                    value={exportPeriodeId}
+                    onChange={(e) => setExportPeriodeId(e.target.value)}
+                    title="Filter periode untuk file unduhan"
                   >
-                    {BULAN_LIST.map((b) => (
-                      <option key={b.value} value={b.value}>
-                        {b.label}
+                    <option value="">Semua Periode</option>
+                    {periodeList.map((p) => (
+                      <option key={p.id_periode} value={p.id_periode}>
+                        {p.nama_periode} ({p.semester})
                       </option>
                     ))}
                   </select>
-
-                  <input
-                    type="number"
-                    className="form-control-theme"
-                    style={{ width: '100px' }}
-                    value={exportTahun}
-                    onChange={(e) => setExportTahun(Number(e.target.value))}
-                  />
 
                   <a
                     href={excelUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn-theme btn-theme-green"
+                    className="btn-theme btn-theme-green btn-sm-action"
                   >
-                    <i className="fas fa-file-excel" /> Export Excel
+                    <i className="fas fa-file-excel" /> Unduh Excel
                   </a>
 
                   <a
                     href={pdfUrl}
                     target="_blank"
                     rel="noreferrer"
-                    className="btn-theme btn-theme-orange"
+                    className="btn-theme btn-theme-orange btn-sm-action"
                   >
-                    <i className="fas fa-file-pdf" /> Export PDF
+                    <i className="fas fa-file-pdf" /> Unduh PDF
                   </a>
                 </div>
               </div>
@@ -731,64 +839,45 @@ export default function GuruPenilaian({ defaultType = '' }) {
                   <i className="fas fa-folder-open fa-3x mb-2 text-success opacity-50" />
                   <p className="mb-0">Belum ada riwayat penilaian untuk siswa ini.</p>
                 </div>
-              ) : derivedType === 'umum' ? (
+              ) : derivedType === 'tambahan' ? (
                 <div className="theme-table-wrapper">
                   <table className="theme-table">
                     <thead>
                       <tr>
                         <th>Tanggal</th>
-                        <th>Agama</th>
-                        <th>Mot. Kasar</th>
-                        <th>Mot. Halus</th>
-                        <th>Kognitif</th>
-                        <th>Bahasa</th>
-                        <th>Sosem</th>
-                        <th>Seni</th>
-                        <th>Deskripsi</th>
-                        <th>Catatan</th>
+                        <th>Periode</th>
+                        <th>Nama Penilaian</th>
+                        <th>Aspek Perkembangan</th>
+                        <th className="text-center">Nilai (1–100)</th>
+                        <th>Catatan Guru</th>
+                        <th className="text-center" style={{ width: '90px' }}>Aksi</th>
                       </tr>
                     </thead>
                     <tbody>
                       {riwayat.map((r, i) => (
-                        <tr key={r.id_penilaian_umum || r.id_nilai || i}>
-                          <td className="fw-bold">{r.tanggal_nilai}</td>
+                        <tr key={r.id_penilaian_tambahan || i}>
+                          <td className="fw-bold text-nowrap">{r.tanggal_nilai}</td>
+                          <td className="small text-muted">{r.nama_periode || '-'}</td>
+                          <td className="fw-bold text-dark">{r.nama_penilaian}</td>
                           <td>
-                            <span className={`nilai-pill nilai-${r.agama_moral}`}>
-                              {r.agama_moral || '-'}
+                            <span className="badge-theme badge-dark-green">
+                              {r.nama_aspek || '-'}
                             </span>
                           </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.motorik_kasar || r.motorik}`}>
-                              {r.motorik_kasar || r.motorik || '-'}
-                            </span>
+                          <td className="text-center">
+                            <span className="badge-theme badge-green">{r.nilai}</span>
                           </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.motorik_halus || r.motorik}`}>
-                              {r.motorik_halus || r.motorik || '-'}
-                            </span>
+                          <td style={{ maxWidth: '260px' }}>{r.catatan_guru || '-'}</td>
+                          <td className="text-center">
+                            <button
+                              type="button"
+                              className="btn-theme btn-theme-danger btn-sm-action"
+                              title="Hapus penilaian tambahan"
+                              onClick={() => handleDeleteTambahan(r)}
+                            >
+                              <i className="fas fa-trash" />
+                            </button>
                           </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.kognitif}`}>
-                              {r.kognitif || '-'}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.bahasa}`}>
-                              {r.bahasa || '-'}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.sosem || r.sosial}`}>
-                              {r.sosem || r.sosial || '-'}
-                            </span>
-                          </td>
-                          <td>
-                            <span className={`nilai-pill nilai-${r.seni}`}>
-                              {r.seni || '-'}
-                            </span>
-                          </td>
-                          <td style={{ maxWidth: '200px' }}>{r.deskripsi || '-'}</td>
-                          <td style={{ maxWidth: '200px' }}>{r.catatan_guru || '-'}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -800,6 +889,7 @@ export default function GuruPenilaian({ defaultType = '' }) {
                     <thead>
                       <tr>
                         <th>Tanggal</th>
+                        <th>Periode</th>
                         <th>Jilid</th>
                         <th>Halaman</th>
                         <th>Nilai</th>
@@ -810,7 +900,8 @@ export default function GuruPenilaian({ defaultType = '' }) {
                     <tbody>
                       {riwayat.map((r, i) => (
                         <tr key={i}>
-                          <td className="fw-bold">{r.tanggal_nilai}</td>
+                          <td className="fw-bold text-nowrap">{r.tanggal_nilai}</td>
+                          <td className="small text-muted">{r.nama_periode || '-'}</td>
                           <td>
                             <span className="badge-theme badge-dark-green">
                               Jilid {r.jilid}
@@ -850,31 +941,9 @@ export default function GuruPenilaian({ defaultType = '' }) {
           </h1>
           <p className="page-header-desc">
             Pusat pengelolaan 4 jenis penilaian: <strong>Penilaian IQRO</strong>,{' '}
-            <strong>Penilaian ABACAGA</strong>, <strong>Penilaian Perkembangan</strong>, dan{' '}
+            <strong>Penilaian ABACAGA</strong>, <strong>Penilaian Tambahan</strong>, dan{' '}
             <strong>Penilaian SPK</strong> untuk rekomendasi kegiatan pembelajaran.
           </p>
-        </div>
-
-        <div className="d-flex align-items-center gap-2">
-          <span className="fw-bold small" style={{ color: '#065f46' }}>
-            Filter Kelas:
-          </span>
-          <select
-            className="form-select-theme"
-            style={{ width: '190px' }}
-            value={filterKelas}
-            onChange={(e) => {
-              const val = e.target.value;
-              setSearchParams(val ? { kelas: val } : {});
-            }}
-          >
-            <option value="">Semua Kelas</option>
-            {kelasList.map((k) => (
-              <option key={k.id_kelas} value={k.id_kelas}>
-                {k.nama_kelas}
-              </option>
-            ))}
-          </select>
         </div>
       </div>
 
@@ -916,11 +985,11 @@ export default function GuruPenilaian({ defaultType = '' }) {
             <button
               type="button"
               className={`btn-theme ${
-                activeDirectoryTab === 'umum' ? 'btn-theme-green' : 'btn-theme-outline'
+                activeDirectoryTab === 'tambahan' ? 'btn-theme-green' : 'btn-theme-outline'
               } btn-sm-action`}
-              onClick={() => setActiveDirectoryTab('umum')}
+              onClick={() => setActiveDirectoryTab('tambahan')}
             >
-              <i className="fas fa-star" /> Penilaian Perkembangan
+              <i className="fas fa-plus-circle" /> Penilaian Tambahan
             </button>
             <button
               type="button"
@@ -1010,14 +1079,14 @@ export default function GuruPenilaian({ defaultType = '' }) {
                         )}
 
                         {(activeDirectoryTab === 'semua' ||
-                          activeDirectoryTab === 'umum') && (
+                          activeDirectoryTab === 'tambahan') && (
                           <button
                             type="button"
                             className="btn-theme btn-theme-green btn-sm-action"
-                            title="Buka Penilaian Perkembangan 7 Aspek"
-                            onClick={() => openAssessment('umum', a)}
+                            title="Buka Penilaian Tambahan Anak (Opsional)"
+                            onClick={() => openAssessment('tambahan', a)}
                           >
-                            <i className="fas fa-star" /> Penilaian Perkembangan
+                            <i className="fas fa-plus-circle" /> Penilaian Tambahan
                           </button>
                         )}
 

@@ -17,6 +17,10 @@ node_modules/
 !/writable/session/.gitkeep
 !/writable/uploads/.gitkeep
 
+# Temporary & backup files
+*.bak
+*.zip
+
 # OS files
 .DS_Store
 Thumbs.db

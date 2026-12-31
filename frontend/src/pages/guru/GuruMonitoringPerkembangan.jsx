@@ -1,7 +1,7 @@
-import React, { useEffect, useState, useCallback } from 'react';
+import React, { useEffect, useState, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import Layout from '../../components/Layout';
-import api, { getFotoUrl } from '../../services/api';
+import api, { getFotoUrl, getExportUrl } from '../../services/api';
 import {
   AlertMessage,
   LoadingState,
@@ -11,7 +11,13 @@ import {
   formatWaktuId,
 } from '../../components/ModulHelpers';
 
-export default function GuruMonitoringPerkembangan({ embedded = false, defaultAnakId = null }) {
+export default function GuruMonitoringPerkembangan({
+  embedded = false,
+  defaultAnakId = null,
+  defaultPeriodeId = '',
+  onSelectAnak = null,
+  onChangePeriode = null,
+}) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -26,11 +32,13 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
   // Selections
   const [filterKelas, setFilterKelas] = useState('');
   const [selectedAnakId, setSelectedAnakId] = useState(defaultAnakId ? String(defaultAnakId) : '');
-  const [selectedPeriodeId, setSelectedPeriodeId] = useState('');
+  const [selectedPeriodeId, setSelectedPeriodeId] = useState(defaultPeriodeId ? String(defaultPeriodeId) : '');
   const [tanggalNilai, setTanggalNilai] = useState(
     new Date().toISOString().slice(0, 10)
   );
   const [catatanUmum, setCatatanUmum] = useState('');
+  const [anakStatusFilter, setAnakStatusFilter] = useState('semua');
+  const [anakSearch, setAnakSearch] = useState('');
 
   useEffect(() => {
     if (defaultAnakId) {
@@ -38,15 +46,21 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
     }
   }, [defaultAnakId]);
 
+  useEffect(() => {
+    if (defaultPeriodeId) {
+      setSelectedPeriodeId(String(defaultPeriodeId));
+    }
+  }, [defaultPeriodeId]);
+
   // Per-aspect inputs: { [id_aspek]: { nilai: '', indikator_ids: [], catatan_aspek: '' } }
   const [aspekInputs, setAspekInputs] = useState({});
-  const [openRubrikIds, setOpenRubrikIds] = useState({});
 
   // History & editing state
   const [riwayatList, setRiwayatList] = useState([]);
   const [loadingRiwayat, setLoadingRiwayat] = useState(false);
   const [editingPenilaian, setEditingPenilaian] = useState(null);
   const [alasanPerubahan, setAlasanPerubahan] = useState('');
+  const [exportPeriodeId, setExportPeriodeId] = useState('');
 
   // Modals: Detail & Log Revisi
   const [detailModal, setDetailModal] = useState(null);
@@ -84,7 +98,8 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
       setAspekInputs(buildBlankAspekInputs(aspects));
 
       if (periods.length > 0) {
-        setSelectedPeriodeId((prev) => prev || String(periods[0].id_periode));
+        const aktif = periods.find((p) => Number(p.is_active) === 1) || periods[0];
+        setSelectedPeriodeId((prev) => prev || (defaultPeriodeId ? String(defaultPeriodeId) : String(aktif.id_periode)));
       }
       if (students.length > 0) {
         setSelectedAnakId((prev) => prev || String(students[0].id_anak));
@@ -102,6 +117,22 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
   useEffect(() => {
     loadInitial();
   }, [loadInitial]);
+
+  const loadAnakByPeriode = useCallback(async (periodeId) => {
+    try {
+      const params = periodeId ? { id_periode: periodeId } : {};
+      const resAnak = await api.get('/guru/modul3/anak', params);
+      setAnakList(resAnak.anak_list || []);
+    } catch {
+      // Abaikan jika gagal refresh ringan agar tidak mengganggu form
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!loading && selectedPeriodeId) {
+      loadAnakByPeriode(selectedPeriodeId);
+    }
+  }, [loading, selectedPeriodeId, loadAnakByPeriode]);
 
   const loadRiwayatAnak = useCallback(async (idAnak) => {
     if (!idAnak) {
@@ -128,13 +159,64 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
     }
   }, [selectedAnakId, loadRiwayatAnak]);
 
-  const filteredAnakList = filterKelas
-    ? anakList.filter((a) => String(a.id_kelas) === String(filterKelas))
-    : anakList;
-
-  const selectedAnak = anakList.find(
-    (a) => String(a.id_anak) === String(selectedAnakId)
+  const filteredAnakList = useMemo(
+    () =>
+      filterKelas
+        ? anakList.filter((a) => String(a.id_kelas) === String(filterKelas))
+        : anakList,
+    [anakList, filterKelas]
   );
+
+  const selectedAnak = useMemo(
+    () => anakList.find((a) => String(a.id_anak) === String(selectedAnakId)),
+    [anakList, selectedAnakId]
+  );
+
+  const filledAspectCount = useMemo(() => {
+    return aspekList.reduce((acc, a) => {
+      const val = String(aspekInputs[a.id_aspek]?.nilai ?? '').trim();
+      return acc + (val !== '' ? 1 : 0);
+    }, 0);
+  }, [aspekList, aspekInputs]);
+
+  const anakStatusSummary = useMemo(() => {
+    let sudah = 0;
+    let belum = 0;
+    let sedang = 0;
+    filteredAnakList.forEach((a) => {
+      const isSelected = String(a.id_anak) === String(selectedAnakId);
+      const isSudah = Number(a.jumlah_penilaian_modul3 || 0) > 0;
+      if (isSelected) {
+        sedang += 1;
+      }
+      if (isSudah) {
+        sudah += 1;
+      } else {
+        belum += 1;
+      }
+    });
+    return {
+      total: filteredAnakList.length,
+      sudah,
+      belum,
+      sedang,
+    };
+  }, [filteredAnakList, selectedAnakId]);
+
+  const displayedAnakList = useMemo(() => {
+    const q = anakSearch.trim().toLowerCase();
+    return filteredAnakList.filter((a) => {
+      const isSudah = Number(a.jumlah_penilaian_modul3 || 0) > 0;
+      if (anakStatusFilter === 'belum' && isSudah) return false;
+      if (anakStatusFilter === 'sudah' && !isSudah) return false;
+      if (q) {
+        const nama = String(a.nama_anak || '').toLowerCase();
+        const kelas = String(a.nama_kelas || '').toLowerCase();
+        if (!nama.includes(q) && !kelas.includes(q)) return false;
+      }
+      return true;
+    });
+  }, [filteredAnakList, anakStatusFilter, anakSearch]);
 
   const handleKelasChange = (newKelasId) => {
     setFilterKelas(newKelasId);
@@ -153,15 +235,27 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
   };
 
   const toggleIndikatorCheck = (idAspek, idIndikator) => {
+    const totalInd = (indikatorPerAspek[idAspek] || []).length;
     setAspekInputs((prev) => {
       const curr = prev[idAspek] || { nilai: '', indikator_ids: [], catatan_aspek: '' };
       const exists = curr.indikator_ids.includes(idIndikator);
       const nextIds = exists
         ? curr.indikator_ids.filter((id) => id !== idIndikator)
         : [...curr.indikator_ids, idIndikator];
+
+      let nextNilai = curr.nilai;
+      if (totalInd > 0) {
+        if (nextIds.length > 0) {
+          const pct = Math.round((nextIds.length / totalInd) * 100);
+          nextNilai = String(Math.max(1, Math.min(100, pct)));
+        } else {
+          nextNilai = '';
+        }
+      }
+
       return {
         ...prev,
-        [idAspek]: { ...curr, indikator_ids: nextIds },
+        [idAspek]: { ...curr, indikator_ids: nextIds, nilai: nextNilai },
       };
     });
   };
@@ -313,6 +407,7 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
         setAspekInputs(buildBlankAspekInputs(aspekList));
       }
       loadRiwayatAnak(selectedAnakId);
+      loadAnakByPeriode(selectedPeriodeId);
     } catch (err) {
       setMessage({
         type: 'error',
@@ -392,8 +487,8 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                   <i className={editingPenilaian ? 'fas fa-history' : 'fas fa-user-graduate'} />
                   <span>
                     {editingPenilaian
-                      ? `Revisi Penilaian #${editingPenilaian.id_penilaian} (Versi ${editingPenilaian.versi} → ${editingPenilaian.versi + 1})`
-                      : 'Formulir Penilaian Umum 7 Aspek'}
+                      ? `Revisi Penilaian Tanggal ${formatTanggalId(editingPenilaian.tanggal_nilai)} (Versi ${editingPenilaian.versi} → ${editingPenilaian.versi + 1})`
+                      : 'Formulir Penilaian 7 Aspek (SPK)'}
                   </span>
                 </h3>
                 {selectedAnak && (
@@ -415,15 +510,24 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
               </div>
 
               {editingPenilaian && (
-                <div className="alert alert-warning mb-3">
-                  <i className="fas fa-info-circle me-2" />
-                  <strong>Mode Revisi Aktif:</strong> Nilai dan indikator sebelumnya akan
-                  diarsipkan otomatis ke log riwayat revisi.
+                <div className="alert alert-warning d-flex flex-wrap align-items-center justify-content-between gap-2 mb-3">
+                  <div>
+                    <i className="fas fa-info-circle me-2" />
+                    <strong>Mode Revisi Aktif:</strong> Nilai dan indikator sebelumnya akan
+                    diarsipkan otomatis ke riwayat revisi.
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-theme btn-theme-outline btn-sm-action"
+                    onClick={cancelEditing}
+                  >
+                    <i className="fas fa-times" /> Batal Revisi
+                  </button>
                 </div>
               )}
 
-              <div className="row g-3 mb-4">
-                <div className="col-md-3">
+              <div className="row g-3 mb-3">
+                <div className="col-md-4">
                   <label className="form-label-theme">Filter Kelas</label>
                   <select
                     className="form-select-theme"
@@ -440,42 +544,28 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                   </select>
                 </div>
 
-                <div className="col-md-3">
-                  <label className="form-label-theme">Pilih Anak Didik *</label>
-                  <select
-                    className="form-select-theme"
-                    value={selectedAnakId}
-                    disabled={Boolean(editingPenilaian)}
-                    onChange={(e) => setSelectedAnakId(e.target.value)}
-                    required
-                  >
-                    <option value="">-- Pilih Anak --</option>
-                    {filteredAnakList.map((a) => (
-                      <option key={a.id_anak} value={a.id_anak}>
-                        {a.nama_anak} ({a.nama_kelas || '-'})
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="col-md-3">
+                <div className="col-md-4">
                   <label className="form-label-theme">Periode Penilaian *</label>
                   <select
                     className="form-select-theme"
                     value={selectedPeriodeId}
-                    onChange={(e) => setSelectedPeriodeId(e.target.value)}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      setSelectedPeriodeId(val);
+                      if (onChangePeriode) onChangePeriode(val);
+                    }}
                     required
                   >
                     <option value="">-- Pilih Periode --</option>
                     {periodeList.map((p) => (
                       <option key={p.id_periode} value={p.id_periode}>
-                        {p.nama_periode} ({p.semester})
+                        {p.nama_periode} ({p.semester}) {Number(p.is_active) === 1 ? '• Aktif' : ''}
                       </option>
                     ))}
                   </select>
                 </div>
 
-                <div className="col-md-3">
+                <div className="col-md-4">
                   <label className="form-label-theme">Tanggal Penilaian *</label>
                   <input
                     type="date"
@@ -487,6 +577,310 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                 </div>
               </div>
 
+              {/* PEMILIH ANAK DIDIK BERBASIS KARTU WARNA STATUS */}
+              <div
+                className="p-3 rounded-3 mb-4"
+                style={{
+                  background: '#f8fafc',
+                  border: '1.5px solid #e2e8f0',
+                }}
+              >
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-2">
+                  <div>
+                    <label className="form-label-theme mb-0 d-block">
+                      <i className="fas fa-users me-1 text-success" />
+                      Pilih Anak Didik *
+                    </label>
+                    <span className="small text-muted">
+                      Klik kartu anak untuk mengisi atau melihat penilaian pada periode terpilih.
+                    </span>
+                  </div>
+
+                  {/* Legenda Warna Status */}
+                  <div className="d-flex flex-wrap align-items-center gap-2" style={{ fontSize: '0.78rem' }}>
+                    <span
+                      className="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-semibold"
+                      style={{
+                        background: '#fef2f2',
+                        color: '#b91c1c',
+                        border: '1px solid #fca5a5',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          background: '#ef4444',
+                          display: 'inline-block',
+                        }}
+                      />
+                      Belum Dinilai
+                    </span>
+                    <span
+                      className="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-semibold"
+                      style={{
+                        background: '#fff7ed',
+                        color: '#c2410c',
+                        border: '1px solid #fb923c',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          background: '#f97316',
+                          display: 'inline-block',
+                        }}
+                      />
+                      Sedang Dinilai
+                    </span>
+                    <span
+                      className="d-inline-flex align-items-center gap-1 px-2 py-1 rounded-pill fw-semibold"
+                      style={{
+                        background: '#ecfdf5',
+                        color: '#047857',
+                        border: '1px solid #6ee7b7',
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: '8px',
+                          height: '8px',
+                          borderRadius: '50%',
+                          background: '#10b981',
+                          display: 'inline-block',
+                        }}
+                      />
+                      Sudah Dinilai
+                    </span>
+                  </div>
+                </div>
+
+                {/* Filter Status & Pencarian Cepat */}
+                <div className="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+                  <div className="d-flex flex-wrap gap-1">
+                    {[
+                      { key: 'semua', label: `Semua (${anakStatusSummary.total})` },
+                      { key: 'belum', label: `Belum Dinilai (${anakStatusSummary.belum})` },
+                      { key: 'sudah', label: `Sudah Dinilai (${anakStatusSummary.sudah})` },
+                    ].map((opt) => {
+                      const active = anakStatusFilter === opt.key;
+                      return (
+                        <button
+                          key={opt.key}
+                          type="button"
+                          onClick={() => setAnakStatusFilter(opt.key)}
+                          className="btn btn-sm"
+                          style={{
+                            borderRadius: '999px',
+                            fontSize: '0.78rem',
+                            fontWeight: 600,
+                            padding: '4px 12px',
+                            border: active ? '1.5px solid #0f766e' : '1px solid #cbd5e1',
+                            background: active ? '#0f766e' : '#ffffff',
+                            color: active ? '#ffffff' : '#475569',
+                          }}
+                        >
+                          {opt.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div style={{ minWidth: '200px', maxWidth: '260px', flex: '1 1 200px' }}>
+                    <input
+                      type="text"
+                      className="form-control-theme"
+                      style={{ padding: '6px 12px', fontSize: '0.84rem' }}
+                      placeholder="Cari nama anak..."
+                      value={anakSearch}
+                      onChange={(e) => setAnakSearch(e.target.value)}
+                    />
+                  </div>
+                </div>
+
+                {/* Grid Kartu Anak Didik */}
+                {displayedAnakList.length === 0 ? (
+                  <div className="text-center py-3 small text-muted bg-white rounded-3 border">
+                    Tidak ada anak didik yang sesuai dengan filter saat ini.
+                  </div>
+                ) : (
+                  <div
+                    style={{
+                      display: 'grid',
+                      gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+                      gap: '10px',
+                      maxHeight: '260px',
+                      overflowY: 'auto',
+                      padding: '2px',
+                    }}
+                  >
+                    {displayedAnakList.map((a) => {
+                      const isSelected = String(a.id_anak) === String(selectedAnakId);
+                      const jumlahNilai = Number(a.jumlah_penilaian_modul3 || 0);
+                      const isSudah = jumlahNilai > 0;
+                      const isLocked = Boolean(editingPenilaian) && !isSelected;
+
+                      // Tentukan tema warna sesuai status:
+                      // Sedang Dinilai = Oranye / Amber menonjol
+                      // Sudah Dinilai  = Hijau Emerald
+                      // Belum Dinilai  = Merah lembut / Rose
+                      const cardStyle = isSelected
+                        ? {
+                            background: 'linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)',
+                            border: '2px solid #f97316',
+                            boxShadow: '0 4px 12px rgba(249, 115, 22, 0.22)',
+                          }
+                        : isSudah
+                          ? {
+                              background: '#ecfdf5',
+                              border: '1.5px solid #34d399',
+                              boxShadow: '0 1px 3px rgba(16, 185, 129, 0.08)',
+                            }
+                          : {
+                              background: '#fef2f2',
+                              border: '1.5px solid #fca5a5',
+                              boxShadow: '0 1px 3px rgba(239, 68, 68, 0.06)',
+                            };
+
+                      const avatarBg = isSelected
+                        ? '#f97316'
+                        : isSudah
+                          ? '#10b981'
+                          : '#ef4444';
+
+                      const badgeStyle = isSelected
+                        ? { background: '#f97316', color: '#ffffff' }
+                        : isSudah
+                          ? { background: '#10b981', color: '#ffffff' }
+                          : { background: '#fee2e2', color: '#b91c1c', border: '1px solid #fca5a5' };
+
+                      const initials = String(a.nama_anak || '?')
+                        .trim()
+                        .split(/\s+/)
+                        .slice(0, 2)
+                        .map((w) => w[0]?.toUpperCase() || '')
+                        .join('');
+
+                      return (
+                        <button
+                          key={a.id_anak}
+                          type="button"
+                          disabled={isLocked}
+                          title={
+                            isLocked
+                              ? 'Selesaikan atau batalkan mode revisi terlebih dahulu untuk pindah anak'
+                              : `Pilih ${a.nama_anak}`
+                          }
+                          onClick={() => {
+                            if (!editingPenilaian) {
+                              setSelectedAnakId(String(a.id_anak));
+                              if (onSelectAnak) {
+                                onSelectAnak(a);
+                              }
+                            }
+                          }}
+                          style={{
+                            ...cardStyle,
+                            textAlign: 'left',
+                            borderRadius: '12px',
+                            padding: '10px 12px',
+                            cursor: isLocked ? 'not-allowed' : 'pointer',
+                            opacity: isLocked ? 0.55 : 1,
+                            transition: 'all 0.16s ease',
+                            display: 'flex',
+                            flexDirection: 'column',
+                            gap: '6px',
+                            width: '100%',
+                          }}
+                        >
+                          <div className="d-flex align-items-center justify-content-between gap-2 w-100">
+                            <div className="d-flex align-items-center gap-2 min-w-0">
+                              <span
+                                style={{
+                                  width: '32px',
+                                  height: '32px',
+                                  borderRadius: '50%',
+                                  background: avatarBg,
+                                  color: '#ffffff',
+                                  fontWeight: 700,
+                                  fontSize: '0.78rem',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  justifyContent: 'center',
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {initials}
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  className="fw-bold text-dark text-truncate"
+                                  style={{ fontSize: '0.88rem', lineHeight: 1.2 }}
+                                >
+                                  {a.nama_anak}
+                                </div>
+                                <div
+                                  className="text-muted text-truncate"
+                                  style={{ fontSize: '0.74rem' }}
+                                >
+                                  {a.nama_kelas || 'Tanpa Kelas'}
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          <div className="d-flex flex-wrap align-items-center justify-content-between gap-1 w-100 pt-1 border-top border-dark-subtle">
+                            <span
+                              className="d-inline-flex align-items-center gap-1 px-2 py-0 rounded-pill fw-semibold"
+                              style={{
+                                ...badgeStyle,
+                                fontSize: '0.7rem',
+                                lineHeight: '1.6',
+                              }}
+                            >
+                              <i
+                                className={`fas ${
+                                  isSelected
+                                    ? 'fa-pen'
+                                    : isSudah
+                                      ? 'fa-check-circle'
+                                      : 'fa-clock'
+                                }`}
+                              />
+                              {isSelected
+                                ? 'Sedang Dinilai'
+                                : isSudah
+                                  ? 'Sudah Dinilai'
+                                  : 'Belum Dinilai'}
+                            </span>
+
+                            <span style={{ fontSize: '0.7rem', color: '#475569' }}>
+                              {isSelected && filledAspectCount > 0 ? (
+                                <strong style={{ color: '#c2410c' }}>
+                                  {filledAspectCount}/7 terisi
+                                </strong>
+                              ) : isSudah ? (
+                                <span style={{ color: '#047857', fontWeight: 600 }}>
+                                  {jumlahNilai}x
+                                  {a.tanggal_nilai_terakhir
+                                    ? ` • ${formatTanggalId(a.tanggal_nilai_terakhir)}`
+                                    : ''}
+                                </span>
+                              ) : (
+                                <span>Periode ini</span>
+                              )}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* 7 ASPECTS CARDS */}
               <div className="row g-3 mb-4">
                 {aspekList.map((aspek) => {
@@ -496,7 +890,6 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                     indikator_ids: [],
                     catatan_aspek: '',
                   };
-                  const showRubrik = Boolean(openRubrikIds[aspek.id_aspek]);
 
                   return (
                     <div className="col-12" key={aspek.id_aspek}>
@@ -515,57 +908,32 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                             <strong className="text-dark fs-6">{aspek.nama_aspek}</strong>
                             <p className="small text-muted mb-0 mt-1">{aspek.deskripsi}</p>
                           </div>
-                          {/* Button Pedoman & Rubrik disembunyikan sementara sesuai permintaan
-                          <button
-                            type="button"
-                            className="btn-theme btn-theme-outline btn-sm-action"
-                            onClick={() =>
-                              setOpenRubrikIds((prev) => ({
-                                ...prev,
-                                [aspek.id_aspek]: !prev[aspek.id_aspek],
-                              }))
-                            }
-                          >
-                            <i className="fas fa-book-open" />{' '}
-                            {showRubrik ? 'Tutup Pedoman' : 'Pedoman & Rubrik'}
-                          </button>
-                          */}
                         </div>
-
-                        {showRubrik && (
-                          <div
-                            className="p-3 rounded-2 mb-3 small"
-                            style={{
-                              background: 'var(--green-bg)',
-                              border: '1px solid var(--green-soft)',
-                            }}
-                          >
-                            <div className="fw-bold text-success mb-1">
-                              Pedoman Pengamatan:
-                            </div>
-                            <p className="mb-2 text-dark">{aspek.pedoman_penilaian || '-'}</p>
-                            {aspek.rubrik && Object.keys(aspek.rubrik).length > 0 && (
-                              <div className="row g-2">
-                                {Object.entries(aspek.rubrik).map(([k, v]) => (
-                                  <div className="col-md-4" key={k}>
-                                    <div className="bg-white p-2 rounded border h-100">
-                                      <strong className="text-capitalize d-block text-success">
-                                        {k.replace(/_/g, ' ')}
-                                      </strong>
-                                      <span>{String(v)}</span>
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-                        )}
 
                         <div className="row g-3 align-items-start mt-1">
                           <div className="col-md-7">
-                            <label className="form-label-theme">
-                              Indikator Teramati (Opsional — Centang yang Muncul)
-                            </label>
+                            <div className="d-flex flex-wrap justify-content-between align-items-center gap-1 mb-1">
+                              <label className="form-label-theme mb-0">
+                                Indikator Teramati (Centang untuk Mengisi Skor Otomatis)
+                              </label>
+                              {indList.length > 0 && (
+                                <span className="badge bg-success-subtle text-success border border-success-subtle">
+                                  {currentInput.indikator_ids.length}/{indList.length} indikator
+                                  {currentInput.indikator_ids.length > 0
+                                    ? ` → Skor otomatis: ${Math.max(
+                                        1,
+                                        Math.min(
+                                          100,
+                                          Math.round(
+                                            (currentInput.indikator_ids.length / indList.length) *
+                                              100
+                                          )
+                                        )
+                                      )}`
+                                    : ''}
+                                </span>
+                              )}
+                            </div>
                             {indList.length === 0 ? (
                               <p className="small text-muted fst-italic mb-0">
                                 Belum ada indikator aktif pada aspek ini.
@@ -680,6 +1048,16 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
               </div>
 
               <div className="mt-4 d-flex justify-content-end gap-2">
+                {editingPenilaian && (
+                  <button
+                    type="button"
+                    className="btn-theme btn-theme-outline"
+                    onClick={cancelEditing}
+                    disabled={saving}
+                  >
+                    <i className="fas fa-times" /> Batal Revisi
+                  </button>
+                )}
                 <button
                   type="submit"
                   className="btn-theme btn-theme-orange"
@@ -698,13 +1076,56 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
 
           {/* RIWAYAT PENILAIAN ANAK */}
           <div className="theme-card">
-            <div className="theme-card-header">
+            <div className="theme-card-header flex-wrap gap-2">
               <h3 className="theme-card-title">
                 <i className="fas fa-history" />
                 <span>
                   Riwayat Penilaian — {selectedAnak?.nama_anak || 'Pilih Anak'} ({riwayatList.length})
                 </span>
               </h3>
+
+              {selectedAnakId && (
+                <div className="d-flex flex-wrap align-items-center gap-2">
+                  <select
+                    className="form-select-theme"
+                    style={{ width: '210px' }}
+                    value={exportPeriodeId}
+                    onChange={(e) => setExportPeriodeId(e.target.value)}
+                    title="Filter periode untuk file unduhan"
+                  >
+                    <option value="">Semua Periode</option>
+                    {periodeList.map((p) => (
+                      <option key={p.id_periode} value={p.id_periode}>
+                        {p.nama_periode} ({p.semester})
+                      </option>
+                    ))}
+                  </select>
+
+                  <a
+                    href={getExportUrl('/guru/modul3/penilaian/export-excel', {
+                      id_anak: selectedAnakId,
+                      id_periode: exportPeriodeId,
+                    })}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-theme btn-theme-green btn-sm-action"
+                  >
+                    <i className="fas fa-file-excel" /> Unduh Excel
+                  </a>
+
+                  <a
+                    href={getExportUrl('/guru/modul3/penilaian/export-pdf', {
+                      id_anak: selectedAnakId,
+                      id_periode: exportPeriodeId,
+                    })}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="btn-theme btn-theme-orange btn-sm-action"
+                  >
+                    <i className="fas fa-file-pdf" /> Unduh PDF
+                  </a>
+                </div>
+              )}
             </div>
 
             {loadingRiwayat ? (
@@ -920,7 +1341,7 @@ export default function GuruMonitoringPerkembangan({ embedded = false, defaultAn
                     >
                       <div className="d-flex justify-content-between flex-wrap gap-2 mb-2">
                         <span className="badge-theme badge-dark-green">
-                          Snapshot Versi {log.versi_sebelumnya}
+                          Arsip Sebelum Revisi (Versi {log.versi_sebelumnya})
                         </span>
                         <small className="text-muted">
                           Diubah oleh <strong>{log.nama_guru_pengubah || '-'}</strong> pada{' '}

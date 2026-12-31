@@ -92,7 +92,7 @@ class Modul3OrangtuaApiController extends Modul3BaseApiController
         }
 
         $aspekList   = $this->aspekModel->getAllAspek(true, false);
-        $periodeList = $this->periodeModel->getAllPeriode(true);
+        $periodeList = $this->periodeModel->getAllPeriode(false);
 
         return $this->jsonSuccess([
             'anak'                       => $anak,

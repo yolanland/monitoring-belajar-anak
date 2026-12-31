@@ -1,13 +1,22 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+import { formatTanggalId } from '../../components/ModulHelpers';
+import { sweetConfirm } from '../../utils/sweetAlert';
 
 export default function AdminKelas() {
+  const [activeTab, setActiveTab] = useState('kelas'); // 'kelas' | 'periode'
   const [kelasList, setKelasList] = useState([]);
   const [guruList, setGuruList] = useState([]);
   const [cari, setCari] = useState('');
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState({ type: '', text: '' });
+
+  // Tab 2: Tahun Ajaran & Semester (Periode Penilaian)
+  const [periodeList, setPeriodeList] = useState([]);
+  const [loadingPeriode, setLoadingPeriode] = useState(false);
+  const [periodeModal, setPeriodeModal] = useState(null); // null | { mode: 'add'|'edit', ... }
+  const [savingPeriode, setSavingPeriode] = useState(false);
 
   const [modalMode, setModalMode] = useState(null); // 'add' | 'edit'
   const [saving, setSaving] = useState(false);
@@ -38,6 +47,128 @@ export default function AdminKelas() {
   useEffect(() => {
     fetchKelas('');
   }, [fetchKelas]);
+
+  const fetchPeriode = useCallback(async () => {
+    setLoadingPeriode(true);
+    try {
+      const res = await api.get('/admin/modul3/periode', { only_active: 0 });
+      setPeriodeList(res.periode || []);
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'Gagal memuat daftar tahun ajaran & semester.' });
+    } finally {
+      setLoadingPeriode(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchPeriode();
+  }, [fetchPeriode]);
+
+  const openAddPeriodeModal = () => {
+    setMessage({ type: '', text: '' });
+    const year = new Date().getFullYear();
+    setPeriodeModal({
+      mode: 'add',
+      id_periode: null,
+      nama_periode: `Semester Ganjil ${year}/${year + 1}`,
+      tahun_ajaran: `${year}/${year + 1}`,
+      semester: 'Ganjil',
+      jenis_periode: 'Semester',
+      tanggal_mulai: `${year}-07-01`,
+      tanggal_selesai: `${year}-12-31`,
+      keterangan: '',
+      is_active: 1,
+    });
+  };
+
+  const openEditPeriodeModal = (p) => {
+    setMessage({ type: '', text: '' });
+    setPeriodeModal({
+      mode: 'edit',
+      id_periode: p.id_periode,
+      nama_periode: p.nama_periode || '',
+      tahun_ajaran: p.tahun_ajaran || '',
+      semester: p.semester || 'Ganjil',
+      jenis_periode: p.jenis_periode || 'Semester',
+      tanggal_mulai: p.tanggal_mulai || '',
+      tanggal_selesai: p.tanggal_selesai || '',
+      keterangan: p.keterangan || '',
+      is_active: Number(p.is_active ?? 1),
+    });
+  };
+
+  const handleSavePeriode = async (e) => {
+    e.preventDefault();
+    if (!periodeModal) return;
+    setSavingPeriode(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const payload = {
+        nama_periode: periodeModal.nama_periode.trim(),
+        tahun_ajaran: periodeModal.tahun_ajaran.trim(),
+        semester: periodeModal.semester,
+        jenis_periode: periodeModal.jenis_periode || 'Semester',
+        tanggal_mulai: periodeModal.tanggal_mulai,
+        tanggal_selesai: periodeModal.tanggal_selesai,
+        keterangan: periodeModal.keterangan.trim() || null,
+        is_active: Number(periodeModal.is_active),
+      };
+      if (periodeModal.mode === 'add') {
+        const res = await api.post('/admin/modul3/periode', payload);
+        setMessage({ type: 'success', text: res.message || 'Tahun ajaran & semester berhasil ditambahkan.' });
+      } else {
+        const res = await api.put(`/admin/modul3/periode/${periodeModal.id_periode}`, payload);
+        setMessage({ type: 'success', text: res.message || 'Tahun ajaran & semester berhasil diperbarui.' });
+      }
+      setPeriodeModal(null);
+      fetchPeriode();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'Gagal menyimpan tahun ajaran & semester.' });
+    } finally {
+      setSavingPeriode(false);
+    }
+  };
+
+  const handleTogglePeriodeActive = async (p) => {
+    setSavingPeriode(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const nextActive = Number(p.is_active) === 1 ? 0 : 1;
+      const res = await api.put(`/admin/modul3/periode/${p.id_periode}`, {
+        is_active: nextActive,
+      });
+      setMessage({
+        type: 'success',
+        text: res.message || `Periode "${p.nama_periode}" berhasil ${nextActive === 1 ? 'diaktifkan' : 'dinonaktifkan'}.`,
+      });
+      fetchPeriode();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'Gagal mengubah status periode.' });
+    } finally {
+      setSavingPeriode(false);
+    }
+  };
+
+  const handleDeletePeriode = async (p) => {
+    const ok = await sweetConfirm({
+      title: 'Hapus Tahun Ajaran / Semester?',
+      text: `Hapus periode "${p.nama_periode}" (${p.tahun_ajaran})?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
+    setSavingPeriode(true);
+    setMessage({ type: '', text: '' });
+    try {
+      const res = await api.delete(`/admin/modul3/periode/${p.id_periode}`);
+      setMessage({ type: 'success', text: res.message || 'Periode berhasil dihapus.' });
+      fetchPeriode();
+    } catch (err) {
+      setMessage({ type: 'error', text: err.message || 'Gagal menghapus periode.' });
+    } finally {
+      setSavingPeriode(false);
+    }
+  };
 
   const handleSearch = (e) => {
     e.preventDefault();
@@ -146,7 +277,13 @@ export default function AdminKelas() {
   };
 
   const handleDelete = async (k) => {
-    if (!window.confirm(`Hapus kelas "${k.nama_kelas}"? Siswa di kelas ini akan dialihkan menjadi tanpa kelas.`)) return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Data Kelas?',
+      text: `Hapus kelas "${k.nama_kelas}"? Siswa di kelas ini akan dialihkan menjadi tanpa kelas.`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/admin/kelas/${k.id_kelas}`);
@@ -169,24 +306,53 @@ export default function AdminKelas() {
   );
 
   return (
-    <Layout title="Data Kelas">
+    <Layout title="Data Kelas & Tahun Ajaran">
       <div className="page-header-card">
         <div>
           <h1 className="page-header-title">
             <i className="fas fa-school" />
-            <span>Manajemen Data Kelas</span>
+            <span>Manajemen Data Kelas & Tahun Ajaran</span>
           </h1>
           <p className="page-header-desc">
-            Kelola rombongan belajar, penunjukan wali kelas, dan guru pendamping (opsional)
+            Kelola rombongan belajar, penunjukan wali kelas, serta periode tahun ajaran dan semester aktif
           </p>
         </div>
+        {activeTab === 'kelas' ? (
+          <button
+            type="button"
+            className="btn-theme btn-theme-orange"
+            onClick={openAddModal}
+          >
+            <i className="fas fa-plus" />
+            <span>Tambah Kelas</span>
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="btn-theme btn-theme-orange"
+            onClick={openAddPeriodeModal}
+          >
+            <i className="fas fa-plus" />
+            <span>Tambah Semester</span>
+          </button>
+        )}
+      </div>
+
+      {/* NAVIGASI 2 TAB: DAFTAR KELAS & TAHUN AJARAN / SEMESTER */}
+      <div className="d-flex flex-wrap gap-2 mb-4">
         <button
           type="button"
-          className="btn-theme btn-theme-orange"
-          onClick={openAddModal}
+          className={`btn-theme ${activeTab === 'kelas' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
+          onClick={() => setActiveTab('kelas')}
         >
-          <i className="fas fa-plus" />
-          <span>Tambah Kelas</span>
+          <i className="fas fa-school" /> Daftar Kelas ({kelasList.length})
+        </button>
+        <button
+          type="button"
+          className={`btn-theme ${activeTab === 'periode' ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
+          onClick={() => setActiveTab('periode')}
+        >
+          <i className="fas fa-calendar-alt" /> Tahun Ajaran & Semester ({periodeList.length})
         </button>
       </div>
 
@@ -214,6 +380,7 @@ export default function AdminKelas() {
         </div>
       )}
 
+      {activeTab === 'kelas' && (
       <div className="theme-card">
         <div className="theme-card-header">
           <h3 className="theme-card-title">
@@ -268,7 +435,7 @@ export default function AdminKelas() {
                   <th style={{ width: '60px' }}>No</th>
                   <th>Nama Kelas</th>
                   <th>Wali Kelas</th>
-                  <th>Guru Pendamping Lainnya (Opsional)</th>
+                  <th>Guru Pendamping</th>
                   <th className="text-center" style={{ width: '130px' }}>Jumlah Siswa</th>
                   <th className="text-center" style={{ width: '180px' }}>Aksi</th>
                 </tr>
@@ -341,6 +508,112 @@ export default function AdminKelas() {
           </div>
         )}
       </div>
+      )}
+
+      {activeTab === 'periode' && (
+        <div className="theme-card">
+          <div className="theme-card-header">
+            <h3 className="theme-card-title">
+              <i className="fas fa-calendar-alt" />
+              <span>Daftar Tahun Ajaran & Semester ({periodeList.length})</span>
+            </h3>
+          </div>
+
+          <p className="small text-muted mb-3">
+            Atur tahun ajaran dan semester yang berlaku di TKA PAUDQU Nurul Yaqin. Semester yang
+            berstatus <strong>Aktif</strong> akan digunakan dalam penilaian anak, aktivasi kegiatan
+            pembelajaran, dan perhitungan rekomendasi SPK.
+          </p>
+
+          {loadingPeriode ? (
+            <div className="text-center py-5">
+              <div className="spinner-border text-success mb-2" />
+              <p className="text-muted mb-0">Memuat data tahun ajaran & semester...</p>
+            </div>
+          ) : periodeList.length === 0 ? (
+            <div className="text-center py-5 text-muted">
+              <i className="fas fa-calendar-times fa-3x mb-3 text-success opacity-50" />
+              <h5>Belum ada data tahun ajaran & semester</h5>
+              <p className="mb-0">Klik tombol Tambah Semester di atas untuk membuat periode baru.</p>
+            </div>
+          ) : (
+            <div className="theme-table-wrapper">
+              <table className="theme-table">
+                <thead>
+                  <tr>
+                    <th style={{ width: '50px' }}>No</th>
+                    <th>Nama Periode</th>
+                    <th>Tahun Ajaran</th>
+                    <th>Semester</th>
+                    <th>Rentang Tanggal</th>
+                    <th className="text-center">Status</th>
+                    <th className="text-center">Aksi</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {periodeList.map((p, idx) => (
+                    <tr key={p.id_periode}>
+                      <td>{idx + 1}</td>
+                      <td className="fw-bold text-dark">
+                        {p.nama_periode}
+                        {p.keterangan && (
+                          <div className="small text-muted fw-normal">{p.keterangan}</div>
+                        )}
+                      </td>
+                      <td>
+                        <span className="badge-theme badge-dark-green">{p.tahun_ajaran}</span>
+                      </td>
+                      <td>
+                        <span className="badge-theme badge-orange">{p.semester}</span>
+                      </td>
+                      <td className="small text-muted">
+                        {formatTanggalId(p.tanggal_mulai)} s/d {formatTanggalId(p.tanggal_selesai)}
+                      </td>
+                      <td className="text-center">
+                        <button
+                          type="button"
+                          className={`btn-theme ${Number(p.is_active) === 1 ? 'btn-theme-green' : 'btn-theme-outline'} btn-sm-action`}
+                          onClick={() => handleTogglePeriodeActive(p)}
+                          disabled={savingPeriode}
+                          title="Klik untuk ubah status aktif/nonaktif semester"
+                        >
+                          <i className={`fas ${Number(p.is_active) === 1 ? 'fa-check-circle' : 'fa-times-circle'}`} />
+                          {Number(p.is_active) === 1 ? 'Aktif' : 'Nonaktif'}
+                        </button>
+                      </td>
+                      <td className="text-center">
+                        <div className="d-inline-flex gap-1">
+                          <button
+                            type="button"
+                            className="btn-theme btn-theme-orange btn-sm-action"
+                            onClick={() => openEditPeriodeModal(p)}
+                            title="Edit Periode"
+                          >
+                            <i className="fas fa-edit" /> Edit
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-theme btn-theme-danger btn-sm-action"
+                            onClick={() => handleDeletePeriode(p)}
+                            disabled={savingPeriode || Number(p.jumlah_penilaian || 0) > 0}
+                            title={
+                              Number(p.jumlah_penilaian || 0) > 0
+                                ? 'Tidak dapat dihapus karena sudah memiliki riwayat penilaian'
+                                : 'Hapus Periode'
+                            }
+                          >
+                            <i className="fas fa-trash" />
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ADD / EDIT MODAL */}
       {modalMode && (
@@ -472,6 +745,147 @@ export default function AdminKelas() {
                 >
                   <i className="fas fa-save" />
                   <span>{saving ? 'Menyimpan...' : 'Simpan Kelas'}</span>
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Tambah / Edit Tahun Ajaran & Semester */}
+      {periodeModal && (
+        <div className="theme-modal-backdrop" onClick={() => setPeriodeModal(null)}>
+          <div
+            className="theme-modal"
+            style={{ maxWidth: '580px' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="theme-modal-header">
+              <h4>
+                <i className="fas fa-calendar-plus" />
+                <span>
+                  {periodeModal.mode === 'add'
+                    ? 'Tambah Tahun Ajaran & Semester'
+                    : 'Edit Tahun Ajaran & Semester'}
+                </span>
+              </h4>
+              <button
+                type="button"
+                className="theme-modal-close"
+                onClick={() => setPeriodeModal(null)}
+              >
+                <i className="fas fa-times" />
+              </button>
+            </div>
+            <form onSubmit={handleSavePeriode}>
+              <div className="theme-modal-body">
+                <div className="row g-3">
+                  <div className="col-12">
+                    <label className="form-label-theme">Nama Periode *</label>
+                    <input
+                      type="text"
+                      className="form-control-theme"
+                      placeholder="Contoh: Semester Genap 2026/2027"
+                      value={periodeModal.nama_periode}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, nama_periode: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Tahun Ajaran *</label>
+                    <input
+                      type="text"
+                      className="form-control-theme"
+                      placeholder="Contoh: 2026/2027"
+                      value={periodeModal.tahun_ajaran}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, tahun_ajaran: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Semester *</label>
+                    <select
+                      className="form-select-theme"
+                      value={periodeModal.semester}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, semester: e.target.value }))
+                      }
+                      required
+                    >
+                      <option value="Ganjil">Ganjil</option>
+                      <option value="Genap">Genap</option>
+                    </select>
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Tanggal Mulai *</label>
+                    <input
+                      type="date"
+                      className="form-control-theme"
+                      value={periodeModal.tanggal_mulai}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, tanggal_mulai: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Tanggal Selesai *</label>
+                    <input
+                      type="date"
+                      className="form-control-theme"
+                      value={periodeModal.tanggal_selesai}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, tanggal_selesai: e.target.value }))
+                      }
+                      required
+                    />
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Status Semester *</label>
+                    <select
+                      className="form-select-theme"
+                      value={periodeModal.is_active}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, is_active: Number(e.target.value) }))
+                      }
+                    >
+                      <option value={1}>Aktif</option>
+                      <option value={0}>Nonaktif</option>
+                    </select>
+                  </div>
+                  <div className="col-md-6">
+                    <label className="form-label-theme">Keterangan (Opsional)</label>
+                    <input
+                      type="text"
+                      className="form-control-theme"
+                      placeholder="Catatan singkat semester..."
+                      value={periodeModal.keterangan}
+                      onChange={(e) =>
+                        setPeriodeModal((p) => ({ ...p, keterangan: e.target.value }))
+                      }
+                    />
+                  </div>
+                </div>
+              </div>
+              <div className="theme-modal-footer">
+                <button
+                  type="button"
+                  className="btn-theme btn-theme-outline"
+                  onClick={() => setPeriodeModal(null)}
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="btn-theme btn-theme-orange"
+                  disabled={savingPeriode}
+                >
+                  <i className="fas fa-save" />
+                  <span>{savingPeriode ? 'Menyimpan...' : 'Simpan Semester'}</span>
                 </button>
               </div>
             </form>

@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import api from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
 import { AlertMessage, LoadingState, EmptyState, KesulitanBadge } from '../ModulHelpers';
 import { StatusKonfigurasiBadge } from './SpkStatusBadges';
 
@@ -222,9 +223,13 @@ export default function SpkAlternatifPemetaanTab({
   };
 
   const handleRemoveSemesterActivity = async (row) => {
-    if (!window.confirm(`Lepaskan "${row.nama_kegiatan}" dari semester ini? Data master Modul 4 tidak akan terhapus.`)) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Lepas Kegiatan dari Semester?',
+      text: `Lepaskan "${row.nama_kegiatan}" dari semester ini? Data arsip kegiatan tidak akan terhapus.`,
+      icon: 'warning',
+      confirmText: 'Ya, Lepaskan',
+    });
+    if (!ok) return;
     setSaving(true);
     setError('');
     setSuccess('');
@@ -363,13 +368,13 @@ export default function SpkAlternatifPemetaanTab({
   };
 
   const handleDeletePemetaan = async (item) => {
-    if (
-      !window.confirm(
-        `Hapus aturan pemetaan "${item.nama_aspek}" (${item.tingkat_kesulitan}, skor ${item.skor_min}–${item.skor_max})?`
-      )
-    ) {
-      return;
-    }
+    const ok = await sweetConfirm({
+      title: 'Hapus Aturan Pemetaan?',
+      text: `Hapus aturan pemetaan "${item.nama_aspek}" (${item.tingkat_kesulitan}, skor ${item.skor_min}–${item.skor_max})?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setSaving(true);
     setError('');
     setSuccess('');

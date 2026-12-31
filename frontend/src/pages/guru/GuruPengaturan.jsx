@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import Layout from '../../components/Layout';
 import api, { getFotoUrl } from '../../services/api';
 import { useAuth } from '../../context/AuthContext';
@@ -13,6 +13,7 @@ export default function GuruPengaturan() {
     foto_url: user?.foto_url || '',
   });
   const [fotoFile, setFotoFile] = useState(null);
+  const fotoInputRef = useRef(null);
   const [passwords, setPasswords] = useState({ old: '', new: '' });
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState({ type: '', text: '' });
@@ -58,6 +59,7 @@ export default function GuruPengaturan() {
         }));
       }
       setFotoFile(null);
+      if (fotoInputRef.current) fotoInputRef.current.value = '';
       await refreshUser();
     } catch (err) {
       setMessage({
@@ -186,6 +188,7 @@ export default function GuruPengaturan() {
                   Upload Foto Baru (JPG/PNG)
                 </label>
                 <input
+                  ref={fotoInputRef}
                   type="file"
                   accept=".jpg,.jpeg,.png"
                   className="form-control-theme"
@@ -195,7 +198,7 @@ export default function GuruPengaturan() {
               <button
                 type="submit"
                 className="btn-theme btn-theme-orange w-100"
-                disabled={loading}
+                disabled={loading || !fotoFile}
               >
                 <i className="fas fa-upload" />
                 <span>Perbarui Foto</span>

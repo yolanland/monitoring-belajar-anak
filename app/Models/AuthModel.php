@@ -21,6 +21,140 @@ class AuthModel extends Model
     }
 
     /**
+     * Normalisasi nomor telepon Indonesia agar format +62 / 62 / 0 / spasi / strip cocok semua.
+     */
+    private function normalizePhone(string $raw): string
+    {
+        $digits = preg_replace('/\D+/', '', trim($raw));
+        if ($digits === '' || $digits === null) {
+            return '';
+        }
+        if (str_starts_with($digits, '62') && strlen($digits) >= 10) {
+            return '0' . substr($digits, 2);
+        }
+        return $digits;
+    }
+
+    /**
+     * Cek apakah input berbentuk nomor telepon (hanya angka, +, spasi, strip, kurung, min 8 digit).
+     */
+    private function looksLikePhone(string $input): bool
+    {
+        $trimmed = trim($input);
+        if ($trimmed === '' || ! preg_match('/^[0-9+\-\s().]+$/', $trimmed)) {
+            return false;
+        }
+        $norm = $this->normalizePhone($trimmed);
+        return strlen($norm) >= 8 && strlen($norm) <= 15;
+    }
+
+    /**
+     * Cari seluruh kandidat akun yang cocok dengan username ATAU nomor telepon
+     * untuk keperluan autentikasi login (menangani kasus nomor HP yang sama pada kakak-adik).
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function findCandidatesForLogin(string $input, ?string $role = null): array
+    {
+        $candidates = [];
+
+        // 1. Cek kecocokan username terlebih dahulu (prioritas utama)
+        $byUsername = $this->findUser($input, $role);
+        if ($byUsername !== null) {
+            $candidates[] = $byUsername;
+            return $candidates;
+        }
+
+        // 2. Jika input berbentuk nomor telepon, cari di guru.no_hp dan orang_tua.no_hp
+        if (! $this->looksLikePhone($input)) {
+            return [];
+        }
+
+        $targetPhone = $this->normalizePhone($input);
+
+        if (($role === null || $role === 'admin') && $this->db->fieldExists('no_hp', 'admin')) {
+            $adminRows = $this->db->table('admin')
+                ->where('no_hp IS NOT NULL', null, false)
+                ->where('no_hp !=', '')
+                ->get()
+                ->getResultArray();
+
+            foreach ($adminRows as $adm) {
+                if ($this->normalizePhone((string) ($adm['no_hp'] ?? '')) === $targetPhone) {
+                    $candidates[] = [
+                        'id'                   => $adm['id_admin'],
+                        'id_col'               => 'id_admin',
+                        'tabel'                => 'admin',
+                        'role'                 => 'admin',
+                        'username'             => $adm['username'],
+                        'nama'                 => $adm['nama'] ?? 'Admin',
+                        'foto'                 => $adm['foto'] ?? null,
+                        'password'             => $adm['password'],
+                        'must_change_password' => (int) ($adm['must_change_password'] ?? 0),
+                        'id_ortu'              => null,
+                    ];
+                }
+            }
+        }
+
+        if ($role === null || $role === 'guru') {
+            $guruRows = $this->db->table('guru')
+                ->where('no_hp IS NOT NULL', null, false)
+                ->where('no_hp !=', '')
+                ->get()
+                ->getResultArray();
+
+            foreach ($guruRows as $guru) {
+                if ($this->normalizePhone((string) ($guru['no_hp'] ?? '')) === $targetPhone) {
+                    $candidates[] = [
+                        'id'                   => $guru['id_guru'],
+                        'id_col'               => 'id_guru',
+                        'tabel'                => 'guru',
+                        'role'                 => 'guru',
+                        'username'             => $guru['username'],
+                        'nama'                 => $guru['nama'] ?? 'Guru',
+                        'foto'                 => $guru['foto'] ?? null,
+                        'password'             => $guru['password'],
+                        'must_change_password' => (int) ($guru['must_change_password'] ?? 0),
+                        'id_ortu'              => null,
+                    ];
+                }
+            }
+        }
+
+        if ($role === null || $role === 'orangtua') {
+            $anakRows = $this->db->table('anak a')
+                ->select('a.*, ot.no_hp AS no_hp_ortu')
+                ->join('orang_tua ot', 'ot.id_ortu = a.id_ortu', 'inner')
+                ->where('ot.no_hp IS NOT NULL', null, false)
+                ->where('ot.no_hp !=', '')
+                ->orderBy("FIELD(a.status, 'aktif', 'lulus', 'keluar')", '', false)
+                ->orderBy('a.id_anak', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            foreach ($anakRows as $anak) {
+                if ($this->normalizePhone((string) ($anak['no_hp_ortu'] ?? '')) === $targetPhone) {
+                    $candidates[] = [
+                        'id'                   => $anak['id_anak'],
+                        'id_col'               => 'id_anak',
+                        'tabel'                => 'anak',
+                        'role'                 => 'orangtua',
+                        'username'             => $anak['username'],
+                        'nama'                 => $anak['nama_anak'] ?? 'Orang Tua',
+                        'foto'                 => $anak['foto'] ?? null,
+                        'password'             => $anak['password'],
+                        'must_change_password' => (int) ($anak['must_change_password'] ?? 0),
+                        'id_ortu'              => $anak['id_ortu'] ?? null,
+                    ];
+                }
+            }
+        }
+
+        return $candidates;
+    }
+
+    /**
      * Cari user berdasarkan username (atau email) dan opsional role.
      *
      * @param string      $input Username atau email
@@ -57,15 +191,16 @@ class AuthModel extends Model
         }
 
         return [
-            'id'       => $admin['id_admin'],
-            'id_col'   => 'id_admin',
-            'tabel'    => 'admin',
-            'role'     => 'admin',
-            'username' => $admin['username'],
-            'nama'     => $admin['nama'] ?? 'Admin',
-            'foto'     => $admin['foto'] ?? null,
-            'password' => $admin['password'],
-            'id_ortu'  => null,
+            'id'                   => $admin['id_admin'],
+            'id_col'               => 'id_admin',
+            'tabel'                => 'admin',
+            'role'                 => 'admin',
+            'username'             => $admin['username'],
+            'nama'                 => $admin['nama'] ?? 'Admin',
+            'foto'                 => $admin['foto'] ?? null,
+            'password'             => $admin['password'],
+            'must_change_password' => (int) ($admin['must_change_password'] ?? 0),
+            'id_ortu'              => null,
         ];
     }
 
@@ -80,15 +215,16 @@ class AuthModel extends Model
         }
 
         return [
-            'id'       => $guru['id_guru'],
-            'id_col'   => 'id_guru',
-            'tabel'    => 'guru',
-            'role'     => 'guru',
-            'username' => $guru['username'],
-            'nama'     => $guru['nama'] ?? 'Guru',
-            'foto'     => $guru['foto'] ?? null,
-            'password' => $guru['password'],
-            'id_ortu'  => null,
+            'id'                   => $guru['id_guru'],
+            'id_col'               => 'id_guru',
+            'tabel'                => 'guru',
+            'role'                 => 'guru',
+            'username'             => $guru['username'],
+            'nama'                 => $guru['nama'] ?? 'Guru',
+            'foto'                 => $guru['foto'] ?? null,
+            'password'             => $guru['password'],
+            'must_change_password' => (int) ($guru['must_change_password'] ?? 0),
+            'id_ortu'              => null,
         ];
     }
 
@@ -103,15 +239,16 @@ class AuthModel extends Model
         }
 
         return [
-            'id'       => $anak['id_anak'],
-            'id_col'   => 'id_anak',
-            'tabel'    => 'anak',
-            'role'     => 'orangtua',
-            'username' => $anak['username'],
-            'nama'     => $anak['nama_anak'] ?? 'Orang Tua',
-            'foto'     => $anak['foto'] ?? null,
-            'password' => $anak['password'],
-            'id_ortu'  => $anak['id_ortu'] ?? null,
+            'id'                   => $anak['id_anak'],
+            'id_col'               => 'id_anak',
+            'tabel'                => 'anak',
+            'role'                 => 'orangtua',
+            'username'             => $anak['username'],
+            'nama'                 => $anak['nama_anak'] ?? 'Orang Tua',
+            'foto'                 => $anak['foto'] ?? null,
+            'password'             => $anak['password'],
+            'must_change_password' => (int) ($anak['must_change_password'] ?? 0),
+            'id_ortu'              => $anak['id_ortu'] ?? null,
         ];
     }
 

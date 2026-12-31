@@ -17,6 +17,8 @@ class AnakModel extends Model
         'nama_panggilan',
         'jenis_kelamin',
         'status',
+        'tahun_ajaran_masuk',
+        'program_tk',
         'tempat_lahir',
         'tanggal_lahir',
         'id_kelas',
@@ -45,7 +47,7 @@ class AnakModel extends Model
     /**
      * Ambil daftar anak lengkap dengan nama kelas dan nama orang tua.
      */
-    public function getAnakWithRelations(?string $cari = null, ?int $idKelas = null, ?string $status = null): array
+    public function getAnakWithRelations(?string $cari = null, ?int $idKelas = null, ?string $status = null, ?string $tahunAjaran = null): array
     {
         $builder = $this->db->table('anak a');
         $builder->select('a.*, k.nama_kelas, ot.nama_ortu, ot.nama_ayah, ot.nama_ibu, ot.no_hp AS no_hp_ortu');
@@ -65,8 +67,48 @@ class AnakModel extends Model
             $builder->where('a.status', strtolower($status));
         }
 
+        if ($tahunAjaran !== null && trim($tahunAjaran) !== '') {
+            $cleanTa = trim($tahunAjaran);
+            if ($this->db->tableExists('anak_tahun_ajaran')) {
+                $escapedTa = $this->db->escape($cleanTa);
+                $builder->where(
+                    "(EXISTS (SELECT 1 FROM anak_tahun_ajaran ata WHERE ata.id_anak = a.id_anak AND ata.tahun_ajaran = {$escapedTa}) OR a.tahun_ajaran_masuk = {$escapedTa})",
+                    null,
+                    false
+                );
+            } elseif ($this->db->fieldExists('tahun_ajaran_masuk', 'anak')) {
+                $builder->where('a.tahun_ajaran_masuk', $cleanTa);
+            }
+        }
+
         $builder->orderBy('a.nama_anak', 'ASC');
         $anakList = $builder->get()->getResultArray();
+
+        // Muat riwayat tahun ajaran seluruh anak dalam 1 query agar efisien
+        $riwayatByAnak = [];
+        if (! empty($anakList) && $this->db->tableExists('anak_tahun_ajaran')) {
+            $ids = array_map(static fn (array $row): int => (int) $row['id_anak'], $anakList);
+            $ataRows = $this->db->table('anak_tahun_ajaran r')
+                ->select('r.*, k.nama_kelas AS nama_kelas_live')
+                ->join('kelas k', 'r.id_kelas = k.id_kelas', 'left')
+                ->whereIn('r.id_anak', $ids)
+                ->orderBy('r.tahun_ke', 'ASC')
+                ->orderBy('r.id_riwayat', 'ASC')
+                ->get()
+                ->getResultArray();
+
+            foreach ($ataRows as $r) {
+                $aid = (int) $r['id_anak'];
+                $r['id_riwayat'] = (int) $r['id_riwayat'];
+                $r['id_anak']    = $aid;
+                $r['id_kelas']   = $r['id_kelas'] !== null ? (int) $r['id_kelas'] : null;
+                $r['tahun_ke']   = (int) $r['tahun_ke'];
+                $r['nama_kelas'] = ! empty($r['nama_kelas_snapshot'])
+                    ? (string) $r['nama_kelas_snapshot']
+                    : (! empty($r['nama_kelas_live']) ? (string) $r['nama_kelas_live'] : '-');
+                $riwayatByAnak[$aid][] = $r;
+            }
+        }
 
         foreach ($anakList as &$a) {
             unset($a['password']);
@@ -75,7 +117,15 @@ class AnakModel extends Model
             $a['foto_url'] = $foto === 'default-avatar.jpg'
                 ? base_url('assets/img/default-avatar.jpg')
                 : base_url('assets/img/anak/' . $foto);
+
+            $aid  = (int) $a['id_anak'];
+            $hist = $riwayatByAnak[$aid] ?? [];
+            $latest = ! empty($hist) ? $hist[count($hist) - 1] : null;
+            $a['riwayat_tahun_ajaran'] = $hist;
+            $a['tahun_ke']             = $latest ? (int) $latest['tahun_ke'] : 1;
+            $a['tahun_ajaran_aktif']   = $latest ? (string) $latest['tahun_ajaran'] : (string) ($a['tahun_ajaran_masuk'] ?? '');
         }
+        unset($a);
 
         return $anakList;
     }
@@ -134,19 +184,24 @@ class AnakModel extends Model
             $guru_pendamping = $pendampingRows;
         }
 
-        $anak['nama_kelas'] = $nama_kelas;
-        $anak['nama_ortu']  = $nama_ortu;
+        $riwayatTahun = (new AnakTahunAjaranModel())->getByAnak($id);
+        $latestTahun  = ! empty($riwayatTahun) ? $riwayatTahun[count($riwayatTahun) - 1] : null;
+        $anak['nama_kelas']         = $nama_kelas;
+        $anak['nama_ortu']          = $nama_ortu;
+        $anak['tahun_ke']           = $latestTahun ? (int) $latestTahun['tahun_ke'] : 1;
+        $anak['tahun_ajaran_aktif'] = $latestTahun ? (string) $latestTahun['tahun_ajaran'] : (string) ($anak['tahun_ajaran_masuk'] ?? '');
 
         return [
-            'anak'            => $anak,
-            'ortu'            => $ortu,
-            'orang_tua'       => $ortu,
-            'nama_ortu'       => $nama_ortu,
-            'kelas'           => $kelas,
-            'nama_kelas'      => $nama_kelas,
-            'wali_kelas'      => $guru_wali,
-            'guru_wali'       => $guru_wali,
-            'guru_pendamping' => $guru_pendamping,
+            'anak'                 => $anak,
+            'ortu'                 => $ortu,
+            'orang_tua'            => $ortu,
+            'nama_ortu'            => $nama_ortu,
+            'kelas'                => $kelas,
+            'nama_kelas'           => $nama_kelas,
+            'wali_kelas'           => $guru_wali,
+            'guru_wali'            => $guru_wali,
+            'guru_pendamping'      => $guru_pendamping,
+            'riwayat_tahun_ajaran' => $riwayatTahun,
         ];
     }
 
@@ -241,6 +296,9 @@ class AnakModel extends Model
 
         $this->db->transBegin();
         try {
+            if ($this->db->tableExists('anak_tahun_ajaran')) {
+                $this->db->table('anak_tahun_ajaran')->where('id_anak', $id)->delete();
+            }
             $this->delete($id);
 
             if ($this->db->transStatus() === false) {

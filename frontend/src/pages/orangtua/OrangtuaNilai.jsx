@@ -4,11 +4,11 @@ import Layout from '../../components/Layout';
 import api from '../../services/api';
 import {
   ScoreBar,
-  LoadingState,
   EmptyState,
   formatTanggalId,
   formatWaktuId,
 } from '../../components/ModulHelpers';
+import WeeklyProgressCharts from '../../components/WeeklyProgressCharts';
 
 export default function OrangtuaNilai() {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -19,7 +19,7 @@ export default function OrangtuaNilai() {
   const [summary, setSummary] = useState(null);
   const [nilaiUmum, setNilaiUmum] = useState([]);
   const [nilaiIqro, setNilaiIqro] = useState({ riwayat: [], jilid_terakhir: 'Belum ada' });
-  const [nilaiAbacaga, setNilaiAbacaga] = useState({ riwayat: [], jilid_terakhir: 'Belum ada', huruf_per_jilid: {} });
+  const [nilaiAbacaga, setNilaiAbacaga] = useState({ riwayat: [], jilid_terakhir: 'Belum ada' });
 
   // Modul 3 states (Penilaian 7 Aspek)
   const [modul3Ringkasan, setModul3Ringkasan] = useState(null);
@@ -64,7 +64,6 @@ export default function OrangtuaNilai() {
         setNilaiAbacaga({
           riwayat: resAbacaga.riwayat || resAbacaga.penilaian || resAbacaga.data?.riwayat || [],
           jilid_terakhir: resAbacaga.jilid_terakhir || resAbacaga.data?.jilid_terakhir || 'Belum ada',
-          huruf_per_jilid: resAbacaga.huruf_per_jilid || resAbacaga.data?.huruf_per_jilid || {},
         });
         setModul3Ringkasan(resM3Ring || null);
         setPeriodeList(resM3Ring.periode_list || []);
@@ -148,7 +147,7 @@ export default function OrangtuaNilai() {
           <h2>Rekap Hasil Penilaian Ananda 📈</h2>
           <p>
             Melihat catatan perkembangan harian <strong>{anak.nama_anak || 'Ananda'}</strong> untuk
-            aspek Umum, Membaca Al-Qur'an (IQRO), dan Belajar Membaca (ABACAGA).
+            7 Aspek Perkembangan, Membaca Al-Qur'an (IQRO), dan Belajar Membaca (ABACAGA).
           </p>
         </div>
       </div>
@@ -176,7 +175,7 @@ export default function OrangtuaNilai() {
           className={activeTab === 'umum' ? 'btn-theme btn-theme-orange' : 'btn-theme btn-theme-outline'}
         >
           <i className="fas fa-seedling me-2" />
-          Penilaian Umum ({nilaiUmum.length})
+          Penilaian 7 Aspek ({totalUmumCombined})
         </button>
         <button
           type="button"
@@ -259,7 +258,11 @@ export default function OrangtuaNilai() {
                     <i className="fas fa-award" />
                   </div>
                   <div className="stat-info flex-grow-1">
-                    <h3>{summary?.total_semua ?? 0}</h3>
+                    <h3>
+                      {totalUmumCombined +
+                        Number(summary?.total_iqro ?? 0) +
+                        Number(summary?.total_abacaga ?? 0)}
+                    </h3>
                     <p>Total Penilaian</p>
                     <div className="mt-2">
                       <span className="badge-theme badge-green">
@@ -270,49 +273,12 @@ export default function OrangtuaNilai() {
                 </div>
               </div>
 
-              {/* Tips Orang Tua Card */}
-              <div className="theme-card">
-                <div className="theme-card-header">
-                  <h3 className="theme-card-title">
-                    <i className="fas fa-lightbulb text-warning" />
-                    <span>Panduan & Tips Pendampingan Anak</span>
-                  </h3>
-                </div>
-                <div className="theme-card-body">
-                  <div className="row g-3">
-                    <div className="col-md-4">
-                      <div className="p-3 bg-light rounded-3 h-100 border-start border-4 border-success">
-                        <h6 className="fw-bold text-success">
-                          <i className="fas fa-heart me-1" /> Apresiasi Usaha Anak
-                        </h6>
-                        <p className="small text-muted mb-0">
-                          Berikan pujian tulus saat anak menunjukkan kemajuan belajar, sekecil apa pun langkahnya.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="col-md-4">
-                      <div className="p-3 bg-light rounded-3 h-100 border-start border-4 border-warning">
-                        <h6 className="fw-bold text-warning">
-                          <i className="fas fa-clock me-1" /> Rutinitas Belajar Menyenangkan
-                        </h6>
-                        <p className="small text-muted mb-0">
-                          Luangkan 10-15 menit setiap hari untuk mengulang huruf hijaiyah dan membaca bersama dalam suasana santai.
-                        </p>
-                      </div>
-                    </div>
-                    <div className="col-md-4">
-                      <div className="p-3 bg-light rounded-3 h-100 border-start border-4 border-primary">
-                        <h6 className="fw-bold text-primary">
-                          <i className="fas fa-comments me-1" /> Komunikasi dengan Guru
-                        </h6>
-                        <p className="small text-muted mb-0">
-                          Diskusikan catatan perkembangan yang ditulis guru agar stimulasi di rumah selaras dengan materi sekolah.
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </div>
+              {/* Grafik Progres Mingguan 7 Aspek (Line Chart + Radar Chart) */}
+              <WeeklyProgressCharts
+                penilaianList={modul3Penilaian}
+                namaAnak={anak.nama_anak || ''}
+                subtitle="Pantau tren perkembangan mingguan dan keseimbangan 7 aspek belajar ananda"
+              />
 
               {modul3Ringkasan?.penilaian_terbaru?.details?.length > 0 && (
                 <div className="theme-card mt-4">
@@ -456,14 +422,16 @@ export default function OrangtuaNilai() {
                                   >
                                     <i className="fas fa-eye" /> Detail
                                   </button>
-                                  <button
-                                    type="button"
-                                    className="btn-theme btn-theme-dark-green btn-sm-action"
-                                    disabled={modalLoading}
-                                    onClick={() => openModul3Logs(item.id_penilaian)}
-                                  >
-                                    <i className="fas fa-history" /> Log
-                                  </button>
+                                  {Number(item.jumlah_revisi) > 0 && (
+                                    <button
+                                      type="button"
+                                      className="btn-theme btn-theme-dark-green btn-sm-action"
+                                      disabled={modalLoading}
+                                      onClick={() => openModul3Logs(item.id_penilaian)}
+                                    >
+                                      <i className="fas fa-history" /> Riwayat
+                                    </button>
+                                  )}
                                 </div>
                               </td>
                             </tr>
@@ -675,12 +643,12 @@ export default function OrangtuaNilai() {
                 <div className="mb-4 p-3 rounded-3" style={{ background: 'var(--green-bg)', border: '1px solid var(--green-soft)' }}>
                   <div className="d-flex justify-content-between mb-2">
                     <span className="small fw-bold text-dark">
-                      <i className="fas fa-book-reader text-warning me-1" /> Tingkat Membaca ABACAGA (Jilid 1 s/d 5)
+                      <i className="fas fa-book-reader text-warning me-1" /> Tingkat Membaca ABACAGA (Jilid 1 s/d 6)
                     </span>
                     <span className="badge-theme badge-orange">Pencapaian: Jilid {nilaiAbacaga.jilid_terakhir}</span>
                   </div>
                   <div className="d-flex gap-2 flex-wrap">
-                    {[1, 2, 3, 4, 5].map((j) => {
+                    {[1, 2, 3, 4, 5, 6].map((j) => {
                       const isPassed = parseInt(nilaiAbacaga.jilid_terakhir, 10) >= j;
                       return (
                         <div
@@ -886,7 +854,7 @@ export default function OrangtuaNilai() {
                     >
                       <div className="d-flex justify-content-between flex-wrap gap-2 mb-2">
                         <span className="badge-theme badge-dark-green">
-                          Snapshot Versi {log.versi_sebelumnya}
+                          Catatan Sebelum Diperbarui (Versi {log.versi_sebelumnya})
                         </span>
                         <small className="text-muted">
                           Diperbarui oleh <strong>{log.nama_guru_pengubah || '-'}</strong> pada{' '}

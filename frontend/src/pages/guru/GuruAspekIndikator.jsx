@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useCallback } from 'react';
 import Layout from '../../components/Layout';
 import api from '../../services/api';
+import { sweetConfirm } from '../../utils/sweetAlert';
 import {
   AlertMessage,
   LoadingState,
@@ -222,7 +223,13 @@ export default function GuruAspekIndikator() {
   };
 
   const handleDeleteIndikator = async (ind) => {
-    if (!window.confirm(`Hapus indikator "${ind.nama_indikator}"?`)) return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Indikator?',
+      text: `Hapus indikator "${ind.nama_indikator}"?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/guru/modul3/indikator/${ind.id_indikator}`);
@@ -321,7 +328,13 @@ export default function GuruAspekIndikator() {
   };
 
   const handleDeletePeriode = async (p) => {
-    if (!window.confirm(`Hapus periode "${p.nama_periode}"?`)) return;
+    const ok = await sweetConfirm({
+      title: 'Hapus Periode?',
+      text: `Hapus periode "${p.nama_periode}"?`,
+      icon: 'danger',
+      confirmText: 'Ya, Hapus',
+    });
+    if (!ok) return;
     setMessage({ type: '', text: '' });
     try {
       const res = await api.delete(`/guru/modul3/periode/${p.id_periode}`);

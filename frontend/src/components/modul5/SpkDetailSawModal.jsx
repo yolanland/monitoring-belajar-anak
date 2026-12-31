@@ -72,7 +72,7 @@ export default function SpkDetailSawModal({ perhitungan, initialAspectId = null,
             </div>
             <div className="col-md-6">
               <div className="p-3 rounded-3 border" style={{ background: '#f8fafc' }}>
-                <div className="small text-muted fw-semibold mb-1">Snapshot Konfigurasi & Waktu</div>
+                <div className="small text-muted fw-semibold mb-1">Info Konfigurasi & Waktu Hitung</div>
                 <div className="small text-dark">
                   Versi Konfigurasi: <strong>{formatKodeVersi(perhitungan.kode_versi_konfigurasi)}</strong>
                   {perhitungan.nama_konfigurasi ? ` — ${perhitungan.nama_konfigurasi}` : ''}
@@ -116,7 +116,7 @@ export default function SpkDetailSawModal({ perhitungan, initialAspectId = null,
           {kriteriaList.length > 0 && (
             <div className="mb-3">
               <div className="small fw-bold text-muted mb-2">
-                Kriteria & Bobot Tersimpan pada Snapshot Ini
+                Kriteria & Bobot yang Digunakan
               </div>
               <div className="d-flex flex-wrap gap-2">
                 {kriteriaList.map((kr) => (
@@ -292,7 +292,7 @@ export default function SpkDetailSawModal({ perhitungan, initialAspectId = null,
             </div>
           ) : (
             <div className="alert alert-warning mb-0">
-              Detail per aspek tidak tersedia pada snapshot ini.
+              Detail per aspek tidak tersedia pada riwayat perhitungan ini.
             </div>
           )}
         </div>

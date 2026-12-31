@@ -356,9 +356,6 @@ export default function OrangtuaRekomendasi() {
         </div>
 
         <div className="d-flex flex-wrap gap-2 align-items-center">
-          <span className="badge-theme badge-green">
-            <i className="fas fa-user-shield" /> Khusus Anak Sendiri
-          </span>
           <select
             className="form-select-theme"
             style={{ minWidth: '235px' }}
@@ -398,10 +395,7 @@ export default function OrangtuaRekomendasi() {
               ? 'btn-theme btn-theme-green'
               : 'btn-theme btn-theme-outline'
           }
-          onClick={() => {
-            setActiveTab('riwayat');
-            loadRiwayat();
-          }}
+          onClick={() => setActiveTab('riwayat')}
         >
           <i className="fas fa-history" /> Riwayat Rekomendasi Anak ({riwayatList.length})
         </button>
@@ -414,18 +408,8 @@ export default function OrangtuaRekomendasi() {
           {/* ======================== TAB 1: DASHBOARD + 7 ASPEK + PANDUAN RUMAH ======================== */}
           {activeTab === 'rekomendasi' && (
             <>
-              {/* A. DASHBOARD REKOMENDASI ANAK */}
+              {/* A. RINGKASAN REKOMENDASI ANAK */}
               <div className="stats-grid mb-4">
-                <div className="stat-card">
-                  <div className="stat-icon">
-                    <i className="fas fa-child text-primary" />
-                  </div>
-                  <div className="stat-info flex-grow-1">
-                    <h3 className="fs-5">{anak?.nama_anak || '-'}</h3>
-                    <p>Kelas: {anak?.nama_kelas || 'Belum tergabung kelas'}</p>
-                  </div>
-                </div>
-
                 <div className="stat-card dark-green">
                   <div className="stat-icon">
                     <i className="fas fa-calendar-alt" />
@@ -467,66 +451,25 @@ export default function OrangtuaRekomendasi() {
                   <div className="stat-info flex-grow-1">
                     <h3>{dashboardSummary.recommendedCount} / 7</h3>
                     <p>Aspek Memiliki Rekomendasi Kegiatan</p>
+                    {hasilSpk && (
+                      <div className="small text-muted mt-1">
+                        Diperbarui {formatWaktuId(hasilSpk.dihitung_pada)}
+                        {Number(hasilSpk.versi_penilaian) > 1
+                          ? ` • Revisi ke-${Number(hasilSpk.versi_penilaian) - 1}`
+                          : ''}
+                      </div>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* RINGKASAN STATUS PERHITUNGAN & CATATAN PENDAMPINGAN */}
-              <div className="theme-card mb-4">
-                <div className="theme-card-header">
-                  <h3 className="theme-card-title">
-                    <i className="fas fa-heart" />
-                    <span>Ringkasan Rekomendasi Perkembangan Ananda</span>
-                  </h3>
-                  {hasilSpk ? (
-                    <StatusPerhitunganBadge status={hasilSpk.status_perhitungan} />
-                  ) : (
-                    <span className="badge-theme badge-orange">
-                      <i className="fas fa-clock" /> Menunggu Rekomendasi Guru
-                    </span>
-                  )}
+              {!hasilSpk && (
+                <div className="alert alert-info mb-4 small">
+                  <i className="fas fa-info-circle me-2" />
+                  Belum ada rekomendasi kegiatan pada periode ini. Setelah Guru melengkapi penilaian
+                  7 aspek dan menyiapkan rekomendasi kegiatan, hasilnya akan otomatis tampil di bawah ini.
                 </div>
-                <div className="theme-card-body">
-                  {hasilSpk ? (
-                    <div className="d-flex flex-wrap justify-content-between align-items-center gap-3">
-                      <div className="small text-muted">
-                        Rekomendasi dihitung pada{' '}
-                        <strong className="text-dark">{formatWaktuId(hasilSpk.dihitung_pada)}</strong>{' '}
-                        berdasarkan penilaian tanggal{' '}
-                        <strong className="text-dark">
-                          {formatTanggalId(hasilSpk.tanggal_penilaian)}
-                        </strong>{' '}
-                        (Penilaian ke-{hasilSpk.versi_penilaian || 1}).
-                        {hasilSpk.ringkasan_catatan && (
-                          <div className="mt-1 text-dark">{hasilSpk.ringkasan_catatan}</div>
-                        )}
-                      </div>
-                      <div className="d-flex flex-wrap gap-2">
-                        <span className="badge-theme badge-green">
-                          {dashboardSummary.recommendedCount} Tersedia
-                        </span>
-                        {dashboardSummary.seriCount > 0 && (
-                          <span className="badge-theme badge-orange">
-                            {dashboardSummary.seriCount} Menunggu Konfirmasi Guru
-                          </span>
-                        )}
-                        {dashboardSummary.belumCount > 0 && (
-                          <span className="badge-theme badge-light border">
-                            {dashboardSummary.belumCount} Belum Tersedia
-                          </span>
-                        )}
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="alert alert-info mb-0 small">
-                      <i className="fas fa-info-circle me-2" />
-                      Belum ada hasil perhitungan rekomendasi kegiatan pada periode ini. Setelah Guru
-                      melengkapi penilaian 7 aspek dan menghitung rekomendasi SAW, hasilnya akan otomatis
-                      tampil di bawah ini.
-                    </div>
-                  )}
-                </div>
-              </div>
+              )}
 
               {/* B & C. REKOMENDASI TUJUH ASPEK PERKEMBANGAN & PANDUAN KEGIATAN DI RUMAH */}
               <div className="theme-card mb-4">
@@ -642,60 +585,35 @@ export default function OrangtuaRekomendasi() {
                                     <div className="fw-bold text-dark mb-1">
                                       <i className="fas fa-align-left text-success me-1" /> Deskripsi Kegiatan
                                     </div>
-                                    <p className="text-muted mb-2">{spk.deskripsi_kegiatan || '-'}</p>
-
-                                    <div className="fw-bold text-dark mb-1">
-                                      <i className="fas fa-bullseye text-success me-1" /> Tujuan Pembelajaran
-                                    </div>
-                                    <p className="text-muted mb-0">{spk.tujuan_pembelajaran || '-'}</p>
+                                    <p className="text-muted mb-0">{spk.deskripsi_kegiatan || '-'}</p>
                                   </div>
                                 </div>
 
                                 <div className="col-md-6">
                                   <div className="p-3 rounded-3 border bg-white h-100">
                                     <div className="fw-bold text-dark mb-1">
-                                      <i className="fas fa-box-open text-success me-1" /> Alat & Bahan di Rumah
+                                      <i className="fas fa-bullseye text-success me-1" /> Tujuan Pembelajaran
                                     </div>
-                                    <p className="text-muted mb-2">{spk.alat_bahan || '-'}</p>
-
-                                    <div className="fw-bold text-dark mb-1">
-                                      <i className="fas fa-award text-success me-1" /> Hasil yang Diharapkan
-                                    </div>
-                                    <p className="text-muted mb-0">{spk.hasil_diharapkan || '-'}</p>
-                                  </div>
-                                </div>
-
-                                <div className="col-12">
-                                  <div className="p-3 rounded-3 border bg-white">
-                                    <div className="fw-bold text-dark mb-1">
-                                      <i className="fas fa-shoe-prints text-success me-1" /> Langkah
-                                      Pelaksanaan Pendampingan di Rumah
-                                    </div>
-                                    <div
-                                      className="text-muted"
-                                      style={{ whiteSpace: 'pre-line', lineHeight: 1.55 }}
-                                    >
-                                      {spk.langkah_pelaksanaan || '-'}
-                                    </div>
+                                    <p className="text-muted mb-0">{spk.tujuan_pembelajaran || '-'}</p>
                                   </div>
                                 </div>
                               </div>
 
-                              {/* TOMBOL DETAIL PANDUAN & RINGKASAN SAW AMAN */}
+                              {/* TOMBOL PANDUAN LENGKAP DI RUMAH & CARA PENENTUAN */}
                               <div className="d-flex flex-wrap gap-2">
                                 <button
                                   type="button"
                                   className="btn-theme btn-theme-green btn-sm-action"
                                   onClick={() => handleOpenPanduanFromSpkItem(spk)}
                                 >
-                                  <i className="fas fa-book-open" /> Lihat Panduan Lengkap
+                                  <i className="fas fa-book-open" /> Lihat Panduan di Rumah (Alat & Langkah)
                                 </button>
                                 <button
                                   type="button"
                                   className="btn-theme btn-theme-outline btn-sm-action"
                                   onClick={() => setSawDetailModal(spk)}
                                 >
-                                  <i className="fas fa-calculator" /> Lihat Ringkasan Penentuan SAW
+                                  <i className="fas fa-info-circle" /> Cara Penentuan Rekomendasi
                                 </button>
                               </div>
                             </div>

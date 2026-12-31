@@ -2,8 +2,12 @@ import React from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import { useAuth } from './context/AuthContext';
 
-// Auth Page
+// Auth Pages & Guards
 import LoginPage from './pages/LoginPage';
+import WajibGantiPasswordPage from './pages/WajibGantiPasswordPage';
+import IdleSessionGuard from './components/IdleSessionGuard';
+import AdaptiveTableObserver from './components/AdaptiveTableObserver';
+import SweetDialogHost from './components/SweetDialogHost';
 
 // Admin Pages
 import AdminDashboard from './pages/admin/AdminDashboard';
@@ -12,6 +16,7 @@ import AdminOrangtua from './pages/admin/AdminOrangtua';
 import AdminAnak from './pages/admin/AdminAnak';
 import AdminKelas from './pages/admin/AdminKelas';
 import AdminKegiatan from './pages/admin/AdminKegiatan';
+import AdminSpk from './pages/admin/AdminSpk';
 import AdminPengaturan from './pages/admin/AdminPengaturan';
 
 // Guru Pages
@@ -20,9 +25,8 @@ import GuruKelas from './pages/guru/GuruKelas';
 import GuruTugas from './pages/guru/GuruTugas';
 import GuruPenilaian from './pages/guru/GuruPenilaian';
 import GuruAspekIndikator from './pages/guru/GuruAspekIndikator';
-import GuruMonitoringPerkembangan from './pages/guru/GuruMonitoringPerkembangan';
-import GuruKegiatan from './pages/guru/GuruKegiatan';
 import GuruRekomendasi from './pages/guru/GuruRekomendasi';
+import GuruRingkasanKelas from './pages/guru/GuruRingkasanKelas';
 import GuruLaporan from './pages/guru/GuruLaporan';
 import GuruPengaturan from './pages/guru/GuruPengaturan';
 
@@ -55,6 +59,10 @@ function ProtectedRoute({ children, allowedRoles }) {
 
   if (!isAuthenticated || !user) {
     return <Navigate to="/login" replace />;
+  }
+
+  if (user.must_change_password) {
+    return <Navigate to="/wajib-ganti-password" replace />;
   }
 
   if (allowedRoles && !allowedRoles.includes(user.role)) {
@@ -90,6 +98,10 @@ function RootRedirect() {
     return <Navigate to="/login" replace />;
   }
 
+  if (user.must_change_password) {
+    return <Navigate to="/wajib-ganti-password" replace />;
+  }
+
   const target =
     user.role === 'admin'
       ? '/admin/dashboard'
@@ -102,10 +114,15 @@ function RootRedirect() {
 
 export default function App() {
   return (
-    <Routes>
-      {/* Root & Login */}
-      <Route path="/" element={<RootRedirect />} />
-      <Route path="/login" element={<LoginPage />} />
+    <>
+      <IdleSessionGuard />
+      <AdaptiveTableObserver />
+      <SweetDialogHost />
+      <Routes>
+        {/* Root & Login */}
+        <Route path="/" element={<RootRedirect />} />
+        <Route path="/login" element={<LoginPage />} />
+        <Route path="/wajib-ganti-password" element={<WajibGantiPasswordPage />} />
 
       {/* Admin Module */}
       <Route
@@ -156,10 +173,26 @@ export default function App() {
           </ProtectedRoute>
         }
       />
-      {/* Redirect rute lama ke kegiatan / dashboard */}
+      <Route
+        path="/admin/spk"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AdminSpk />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/admin/spk/:tab"
+        element={
+          <ProtectedRoute allowedRoles={['admin']}>
+            <AdminSpk />
+          </ProtectedRoute>
+        }
+      />
+      {/* Redirect rute lama ke kegiatan / spk / dashboard */}
       <Route path="/admin/monitoring-modul" element={<Navigate to="/admin/kegiatan" replace />} />
-      <Route path="/admin/monitoring-spk" element={<Navigate to="/admin/kegiatan" replace />} />
-      <Route path="/admin/monitoring-spk/:tab" element={<Navigate to="/admin/kegiatan" replace />} />
+      <Route path="/admin/monitoring-spk" element={<Navigate to="/admin/spk" replace />} />
+      <Route path="/admin/monitoring-spk/:tab" element={<Navigate to="/admin/spk" replace />} />
       <Route path="/admin/laporan" element={<Navigate to="/admin/dashboard" replace />} />
       <Route
         path="/admin/pengaturan"
@@ -244,6 +277,14 @@ export default function App() {
         }
       />
       <Route
+        path="/guru/ringkasan-kelas"
+        element={
+          <ProtectedRoute allowedRoles={['guru']}>
+            <GuruRingkasanKelas />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/guru/laporan-guru"
         element={
           <ProtectedRoute allowedRoles={['guru']}>
@@ -310,9 +351,10 @@ export default function App() {
         }
       />
 
-      {/* Fallback Catch-All */}
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        {/* Fallback Catch-All */}
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </>
   );
 }
 

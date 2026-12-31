@@ -1,6 +1,15 @@
 # Set directory index to prefer React index.html
 DirectoryIndex index.html index.php
 
+# Pastikan browser selalu mengambil index.html terbaru setelah build
+<IfModule mod_headers.c>
+	<FilesMatch "^index\.html$">
+		Header set Cache-Control "no-store, no-cache, must-revalidate, max-age=0"
+		Header set Pragma "no-cache"
+		Header set Expires "0"
+	</FilesMatch>
+</IfModule>
+
 # Disable directory browsing
 Options -Indexes
 
