@@ -199,4 +199,16 @@ class App extends BaseConfig
      * @see http://www.w3.org/TR/CSP/
      */
     public bool $CSPEnabled = false;
+
+    public function __construct()
+    {
+        parent::__construct();
+
+        // Otomatis pakai RENDER_EXTERNAL_URL jika app.baseURL belum disetel di Render Dashboard
+        $envBaseUrl = env('app.baseURL');
+        $renderUrl  = env('RENDER_EXTERNAL_URL');
+        if (($envBaseUrl === null || trim((string) $envBaseUrl) === '') && $renderUrl !== null && trim((string) $renderUrl) !== '') {
+            $this->baseURL = rtrim(trim((string) $renderUrl), '/') . '/';
+        }
+    }
 }

@@ -1,0 +1,45 @@
+# =============================================================================
+# Render Blueprint — Backend CodeIgniter 4 (Docker)
+# Monitoring Perkembangan Anak & SPK SAW — TKA PAUDQU Nurul Yaqin
+# =============================================================================
+services:
+  - type: web
+    name: monitoring-anak-api
+    runtime: docker
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    branch: main
+    plan: free
+    region: singapore
+    healthCheckPath: /api/auth/app-info
+    envVars:
+      - key: CI_ENVIRONMENT
+        value: production
+      - key: app.appTimezone
+        value: Asia/Jakarta
+      - key: app.indexPage
+        value: ""
+      - key: app.baseURL
+        sync: false
+      - key: encryption.key
+        generateValue: true
+      - key: database.default.DBDriver
+        value: MySQLi
+      - key: database.default.hostname
+        sync: false
+      - key: database.default.port
+        value: "4000"
+      - key: database.default.database
+        sync: false
+      - key: database.default.username
+        sync: false
+      - key: database.default.password
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: DB_SSL_CA
+        value: /etc/ssl/certs/ca-certificates.crt
+      - key: session.driver
+        value: CodeIgniter\Session\Handlers\FileHandler
+      - key: session.savePath
+        value: /var/www/html/writable/session

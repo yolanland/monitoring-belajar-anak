@@ -195,6 +195,38 @@ class Database extends Config
     {
         parent::__construct();
 
+        // Fallback env var gaya standar cloud (Render / Docker) jika database.default.* tidak diisi
+        $fallbackMap = [
+            'hostname' => 'DB_HOST',
+            'database' => 'DB_DATABASE',
+            'username' => 'DB_USERNAME',
+            'password' => 'DB_PASSWORD',
+            'port'     => 'DB_PORT',
+        ];
+        foreach ($fallbackMap as $ciKey => $envKey) {
+            $ciEnvVal = env('database.default.' . $ciKey);
+            $altVal   = env($envKey);
+            if (($ciEnvVal === null || $ciEnvVal === '') && $altVal !== null && $altVal !== '') {
+                $this->default[$ciKey] = ($ciKey === 'port') ? (int) $altVal : (string) $altVal;
+            }
+        }
+
+        // Dukungan TLS/SSL untuk TiDB Cloud Serverless & Managed MySQL (DB_SSL=true)
+        $dbSsl = env('database.default.ssl', env('DB_SSL', false));
+        $sslEnabled = ($dbSsl === true || $dbSsl === 1 || in_array(strtolower((string) $dbSsl), ['1', 'true', 'yes', 'on'], true));
+        if ($sslEnabled) {
+            $caPath = trim((string) env('database.default.ssl_ca', env('DB_SSL_CA', '/etc/ssl/certs/ca-certificates.crt')));
+            $hasCa  = ($caPath !== '' && is_file($caPath));
+            $this->default['encrypt'] = [
+                'ssl_ca'     => $hasCa ? $caPath : null,
+                'ssl_verify' => $hasCa,
+            ];
+        }
+
+        if (ENVIRONMENT === 'production') {
+            $this->default['DBDebug'] = false;
+        }
+
         // Ensure that we always set the database group to 'tests' if
         // we are currently running an automated test suite, so that
         // we don't overwrite live data on accident.

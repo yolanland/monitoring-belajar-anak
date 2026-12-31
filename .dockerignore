@@ -1,0 +1,32 @@
+# Jangan masukkan frontend React, dependency lokal, atau rahasia ke image Docker backend
+frontend/
+node_modules/
+vendor/
+.git/
+.gitignore
+.env
+.env.*
+!.env.render.example
+
+# File database dump, backup, dokumentasi, dan arsip lama
+*.sql
+*.zip
+*.bak
+*.docx
+dokumentasi/
+_legacy_archive/
+scratch/
+assets/
+
+# File sementara writable lokal
+writable/cache/*
+writable/logs/*
+writable/session/*
+writable/uploads/*
+writable/debugbar/*
+
+# OS & IDE
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
